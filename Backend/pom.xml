@@ -19,6 +19,7 @@
     <name>backend</name>
 
     <modules>
+        <module>discovery-server</module>
         <module>user-services</module>
         <module>product-services</module>
         <module>cart-services</module>

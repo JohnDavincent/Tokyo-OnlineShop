@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 import java.util.List;
 
-@FeignClient(name = "userClient", url = "http://localhost:5000/tokyogo/user")
+@FeignClient(name = "userClient", url = "${services.user.url:http://localhost:5100}/tokyogo/user")
 public interface UserClient {
 
         @GetMapping("/address/list")

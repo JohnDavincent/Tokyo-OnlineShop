@@ -1,3 +1,14 @@
+# Tokyo OnlineShop
+
+Untuk menjalankan semua backend microservice, PostgreSQL, dan Kafka secara lokal,
+lihat [panduan Docker backend](infra/README.md).
+
+```powershell
+docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300
+```
+
+Frontend berada di `Frontend/tokyogo-frontend` dan dijalankan dengan `npm run dev`.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

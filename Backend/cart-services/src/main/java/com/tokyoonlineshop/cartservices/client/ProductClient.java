@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import java.util.List;
 import java.util.UUID;
 
-@FeignClient(url = "http://localhost:5001/tokyo/gropup/product", name = "product-services")
+@FeignClient(url = "${services.product.url:http://localhost:5001}/tokyo/gropup/product", name = "product-services")
 public interface ProductClient {
 
     @GetMapping("/{id}")

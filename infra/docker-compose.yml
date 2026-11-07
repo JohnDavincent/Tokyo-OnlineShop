@@ -1,41 +1,195 @@
+# Local development. All paths are relative to this infra directory.
+x-java-service: &java-service
+  build:
+    context: ../Backend
+    dockerfile: Dockerfile
+  init: true
+  restart: unless-stopped
+  mem_limit: 768m
+
+x-backend-environment: &backend-environment
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-tokyo_db}
+  SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-admin}
+  SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-tokyo-local-password}
+  APP_JWT_SECRET: ${APP_JWT_SECRET:-tokyogo-local-development-jwt-secret-change-me-0123456789-abcdefghijk}
+  # Preserve the case-sensitive defaultZone map key when binding Eureka config.
+  SPRING_APPLICATION_JSON: '{"eureka":{"client":{"serviceUrl":{"defaultZone":"http://discovery-server:8761/eureka/"}},"instance":{"preferIpAddress":true}}}'
+
+x-backend-dependencies: &backend-dependencies
+  db-init:
+    condition: service_completed_successfully
+  discovery-server:
+    condition: service_healthy
+
 services:
   postgres:
     image: postgres:16
-    container_name: tokyo_db
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: TokyoGuntungOnline290705
-      POSTGRES_DB: tokyo_db
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tokyo-local-password}
+      POSTGRES_DB: ${POSTGRES_DB:-tokyo_db}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
+
+  # Runs on existing local databases too; no need to delete a volume for schemas.
+  db-init:
+    image: postgres:16
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-tokyo-local-password}
+      PGDATABASE: ${POSTGRES_DB:-tokyo_db}
+    volumes:
+      - ./init-schemas.sql:/init-schemas.sql:ro
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/init-schemas.sql"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   kafka:
     image: apache/kafka:3.9.0
-    container_name: tokyo_kafka
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:9092,CONTROLLER://kafka:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://localhost:9092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-      CLUSTER_ID: tokyo-go-kafka-cluster
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
     volumes:
-      - kafkadata:/var/lib/kafka/data
+      - kafkadata_dev:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:19092", "--list"]
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      retries: 20
     restart: unless-stopped
 
+  discovery-server:
+    <<: *java-service
+    build:
+      context: ../Backend
+      args:
+        SERVICE: discovery-server
+    environment:
+      SERVER_PORT: 8761
+      SPRING_APPLICATION_NAME: discovery-server
+    ports:
+      - "127.0.0.1:8761:8761"
+
+  user-services:
+    <<: *java-service
+    build:
+      context: ../Backend
+      args:
+        SERVICE: user-services
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: 5100
+      SPRING_APPLICATION_NAME: user-services
+    ports:
+      - "127.0.0.1:5100:5100"
+    depends_on: *backend-dependencies
+
+  product-services:
+    <<: *java-service
+    build:
+      context: ../Backend
+      args:
+        SERVICE: product-services
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: 5001
+      APP_UPLOAD_DIRPC: /app/uploads
+    ports:
+      - "127.0.0.1:5001:5001"
+    volumes:
+      - product_uploads:/app/uploads
+    depends_on: *backend-dependencies
+
+  cart-services:
+    <<: *java-service
+    build:
+      context: ../Backend
+      args:
+        SERVICE: cart-services
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: 5002
+      SERVICES_PRODUCT_URL: http://product-services:5001
+    ports:
+      - "127.0.0.1:5002:5002"
+    depends_on:
+      <<: *backend-dependencies
+      product-services:
+        condition: service_healthy
+
+  transaction-services:
+    <<: *java-service
+    build:
+      context: ../Backend
+      args:
+        SERVICE: transaction-services
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: 5004
+      SERVICES_USER_URL: http://user-services:5100
+      SERVICES_PRODUCT_URL: http://product-services:5001
+      SERVICES_CART_URL: http://cart-services:5002
+      SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:19092
+    ports:
+      - "127.0.0.1:5004:5004"
+    depends_on:
+      <<: *backend-dependencies
+      kafka:
+        condition: service_healthy
+      user-services:
+        condition: service_healthy
+      product-services:
+        condition: service_healthy
+      cart-services:
+        condition: service_healthy
+
+  payment-services:
+    <<: *java-service
+    build:
+      context: ../Backend
+      args:
+        SERVICE: payment-services
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: 5101
+      SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:19092
+    ports:
+      - "127.0.0.1:5101:5101"
+    depends_on:
+      <<: *backend-dependencies
+      kafka:
+        condition: service_healthy
+
 volumes:
-  pgdata:
-  kafkadata:
+  # Separate development data; old pgdata/kafkadata volumes are left intact.
+  pgdata_dev:
+  kafkadata_dev:
+  product_uploads:

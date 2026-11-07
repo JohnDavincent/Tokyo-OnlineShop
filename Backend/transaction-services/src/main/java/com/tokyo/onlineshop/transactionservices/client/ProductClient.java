@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 import java.util.List;
 
-@FeignClient(name = "productClient", url = "http://localhost:5001/tokyo/gropup/product")
+@FeignClient(name = "productClient", url = "${services.product.url:http://localhost:5001}/tokyo/gropup/product")
 public interface ProductClient {
 
     @PostMapping("/increment-sold")

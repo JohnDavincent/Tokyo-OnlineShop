@@ -1,0 +1,7 @@
+**/target
+**/.idea
+**/.git
+**/.env*
+.agents
+**/*.iml
+**/*.log

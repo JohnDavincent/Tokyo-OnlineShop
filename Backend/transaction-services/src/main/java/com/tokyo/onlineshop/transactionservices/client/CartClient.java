@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 import java.util.List;
 
-@FeignClient(name = "cartClient", url = "http://localhost:5002/tokyo/gropup/cart")
+@FeignClient(name = "cartClient", url = "${services.cart.url:http://localhost:5002}/tokyo/gropup/cart")
 public interface CartClient {
 
     @GetMapping("/cartDetail")

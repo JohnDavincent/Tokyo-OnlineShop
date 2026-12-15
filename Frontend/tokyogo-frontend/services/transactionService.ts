@@ -1,8 +1,18 @@
 import { TRANSACTION_API_BASE_URL } from "./config";
 import { AuthRequiredError, authFetch } from "./authFetch";
 
+export type DeliveryMethod = "PICKUP" | "LOCAL_DELIVERY" | "OUTSIDE_DELIVERY";
+
+export interface DeliveryMethodOption {
+  code: DeliveryMethod;
+  label: string;
+  description: string;
+  requiresAddress: boolean;
+}
+
 export interface TransactionRequest {
-  addressId: string;
+  addressId?: string | null;
+  deliveryMethod: DeliveryMethod;
 }
 
 export interface TransactionDetail {
@@ -28,10 +38,12 @@ export interface TransactionUserAddress {
 
 export interface TransactionData {
   GrandTotal: number;
+  orderId?: string;
+  deliveryMethod?: DeliveryMethod;
   status: TransactionStatus;
   transactionDetail: TransactionDetail[];
   transactionId: string;
-  userAddress: TransactionUserAddress;
+  userAddress: TransactionUserAddress | null;
 }
 
 export interface TransactionResponse {
@@ -41,13 +53,41 @@ export interface TransactionResponse {
   data: TransactionData;
 }
 
-export async function checkoutTransaction(addressId: string): Promise<TransactionResponse> {
+export async function getDeliveryMethods(): Promise<DeliveryMethodOption[]> {
+  let response: Response;
+
+  try {
+    response = await authFetch(`${TRANSACTION_API_BASE_URL}/tokyo/gropup/transaction/delivery-methods`, {
+      method: "GET",
+    });
+  } catch (error) {
+    if (error instanceof AuthRequiredError) {
+      throw new Error("AUTH_REQUIRED");
+    }
+    throw error;
+  }
+
+  if (!response.ok) {
+    throw new Error("Failed to load delivery methods");
+  }
+
+  const json = await response.json();
+  return (json.data ?? []) as DeliveryMethodOption[];
+}
+
+export async function checkoutTransaction(
+  addressId: string | null,
+  deliveryMethod: DeliveryMethod = "PICKUP",
+): Promise<TransactionResponse> {
   let response: Response;
 
   try {
     response = await authFetch(`${TRANSACTION_API_BASE_URL}/tokyo/gropup/transaction`, {
       method: "POST",
-      body: JSON.stringify({ addressId }),
+      body: JSON.stringify({
+        ...(addressId ? { addressId } : {}),
+        deliveryMethod,
+      }),
     });
   } catch (error) {
     if (error instanceof AuthRequiredError) {
@@ -136,6 +176,7 @@ export interface TransactionDetailData {
   grandTotal: number;
   address: TransactionDetailAddress;
   items: TransactionDetailItem[];
+  deliveryMethod?: "PICKUP" | "LOCAL_DELIVERY" | "OUTSIDE_DELIVERY";
 }
 
 export interface TransactionDetailResponse {

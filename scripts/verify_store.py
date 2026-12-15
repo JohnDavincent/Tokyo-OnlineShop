@@ -261,7 +261,7 @@ def cmd_flow_customer(
         headers=headers,
         json_body=tx_payload,
     )
-    tx_data = tx_body.get("data", {}) if isinstance(tx_body, dict) else {}
+    tx_data = (tx_body.get("data") or {}) if isinstance(tx_body, dict) else {}
     tx_id = tx_data.get("transactionId")
     if tx_code != 201 or not tx_id:
         steps.append(step_result("checkout", False, {"http": tx_code, "body": tx_body}))
@@ -273,7 +273,7 @@ def cmd_flow_customer(
         f"{urls['transaction']}/tokyo/gropup/transaction/{tx_id}",
         headers=headers,
     )
-    det_data = det_body.get("data", {}) if isinstance(det_body, dict) else {}
+    det_data = (det_body.get("data") or {}) if isinstance(det_body, dict) else {}
     expected_total = round(unit_price * qty, 2)
     actual_total = float(det_data.get("grandTotal") or 0)
     total_ok = det_code == 200 and abs(actual_total - expected_total) < 0.01
@@ -318,7 +318,7 @@ def cmd_flow_customer(
                 headers=headers,
                 files={"file": (proof_filename, proof_bytes, proof_mime)},
             )
-            up_data = up_body.get("data", {}) if isinstance(up_body, dict) else {}
+            up_data = (up_body.get("data") or {}) if isinstance(up_body, dict) else {}
             up_ok = up_code == 200 and bool(up_data.get("proofImageUrl"))
             steps.append(
                 step_result(
@@ -352,7 +352,7 @@ def cmd_flow_customer(
             headers=headers,
             json_body={"payerName": "Agent Customer", "note": "CLI E2E payment"},
         )
-        c_data = c_body.get("data", {}) if isinstance(c_body, dict) else {}
+        c_data = (c_body.get("data") or {}) if isinstance(c_body, dict) else {}
         c_ok = c_code == 200 and c_data.get("status") == "WAITING_CONFIRMATION"
         steps.append(
             step_result(
@@ -495,7 +495,7 @@ def cmd_flow_admin(urls: dict[str, str], order_id: str | None) -> tuple[bool, di
         f"{urls['payment']}/tokyo/gropup/ad-min/payment/transaction/{target_tx_id}",
         headers=headers,
     )
-    p_data = (p_body or {}).get("data", {}) if isinstance(p_body, dict) else {}
+    p_data = ((p_body or {}).get("data") or {}) if isinstance(p_body, dict) else {}
     payment_id = p_data.get("paymentId")
     if p_code != 200 or not payment_id:
         steps.append(step_result("lookup_payment", False, {"http": p_code, "transactionId": target_tx_id, "body": p_body}))

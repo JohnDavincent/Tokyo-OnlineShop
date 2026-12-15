@@ -23,10 +23,10 @@ export default function AdminTopbar() {
   const initials = email ? email.slice(0, 2).toUpperCase() : "AD";
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--admin-border)] bg-[var(--admin-surface)]/90 px-8 py-4 backdrop-blur-xl">
-      <h1 className="font-headline text-xl font-extrabold tracking-[-0.03em] text-[var(--admin-heading)]">{title}</h1>
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[var(--admin-border)] bg-[var(--admin-surface)]/90 px-3 py-3 backdrop-blur-xl sm:px-6 lg:px-8 lg:py-4">
+      <h1 className="font-headline text-base font-extrabold tracking-[-0.03em] text-[var(--admin-heading)] sm:text-xl">{title}</h1>
 
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
         <button
           onClick={toggleTheme}
           aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}

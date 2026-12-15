@@ -1,20 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { getAdminTransactionDetail } from "../../../../../services/adminTransactionService";
+import { AdminAuthRequiredError } from "../../../../../services/adminAuth";
 import {
-  AdminPaymentItem,
   approvePayment,
   getAdminPaymentByTransaction,
+  getAdminPaymentProof,
   rejectPayment,
+  type AdminPaymentItem,
 } from "../../../../../services/adminPaymentService";
+import { getAdminTransactionDetail } from "../../../../../services/adminTransactionService";
 import type { TransactionDetailData } from "../../../../../services/transactionService";
 import {
   LoadingState,
-  Modal,
   SectionCard,
   StatusBadge,
   dangerButtonClass,
@@ -22,313 +24,393 @@ import {
   labelClass,
   primaryButtonClass,
   secondaryButtonClass,
-  tdClass,
-  thClass,
 } from "../../../components/ui";
 import { formatDateTime, formatRupiah } from "../../../lib/format";
 
-interface DetailView {
-  isMock: boolean;
-  orderId: string;
-  transactionId: string;
-  status: string;
-  grandTotal: number;
-  customerName: string;
-  customerPhone: string;
-  addressLines: string[];
-  createdAt?: string;
-  items: Array<{ productName: string; productUnit: string; price: number; quantity: number; subTotal: number }>;
+const PAYMENTS_HREF = "/admin/payments";
+
+const DELIVERY_LABELS = {
+  PICKUP: "Store pickup",
+  LOCAL_DELIVERY: "Local delivery",
+  OUTSIDE_DELIVERY: "Outside delivery area",
+};
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className={labelClass}>{label}</dt>
+      <dd className="break-words text-sm font-bold text-[var(--admin-heading)]">{children}</dd>
+    </div>
+  );
 }
 
-function realToView(data: TransactionDetailData): DetailView {
-  return {
-    isMock: false,
-    orderId: data.orderId,
-    transactionId: data.transactionId,
-    status: data.status,
-    grandTotal: data.grandTotal,
-    customerName: data.address?.recipientName ?? "—",
-    customerPhone: data.address?.recipientPhone ?? "—",
-    addressLines: [
-      data.address?.addressLine,
-      [data.address?.city, data.address?.province, data.address?.postalCode].filter(Boolean).join(", "),
-    ].filter((line): line is string => !!line),
-    items: data.items ?? [],
-  };
+function PaymentProof({ payment }: { payment: AdminPaymentItem }) {
+  const router = useRouter();
+  const [attempt, setAttempt] = useState(0);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let url: string | undefined;
+
+    async function loadProof() {
+      try {
+        const photo = await getAdminPaymentProof(payment.paymentId, controller.signal);
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(photo);
+        setImageUrl(url);
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        if (cause instanceof AdminAuthRequiredError) {
+          router.replace("/admin/login");
+          return;
+        }
+        setError(cause instanceof Error ? cause.message : "Could not load payment proof.");
+      }
+    }
+
+    loadProof();
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [payment.paymentId, attempt, router]);
+
+  if (error) {
+    return (
+      <div className="rounded-xl border border-[var(--admin-border)] p-4">
+        <p role="alert" className="text-sm text-[var(--admin-danger)]">{error}</p>
+        <button
+          type="button"
+          className="mt-2 min-h-11 text-sm font-bold text-[var(--admin-primary)] underline"
+          onClick={() => { setError(null); setImageUrl(null); setAttempt((value) => value + 1); }}
+        >
+          Retry photo
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-2)]">
+      {imageUrl ? (
+        <a href={imageUrl} target="_blank" rel="noopener noreferrer" className="block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--admin-primary)]">
+          <div className="relative h-80 sm:h-[28rem]">
+            <Image
+              src={imageUrl}
+              alt="Payment proof uploaded by the customer"
+              fill
+              unoptimized
+              sizes="(min-width: 768px) 672px, 100vw"
+              className="object-contain p-3"
+              onError={() => setError("This payment proof could not be displayed.")}
+            />
+          </div>
+          <span className="flex min-h-11 items-center justify-center border-t border-[var(--admin-border)] px-3 text-sm font-bold text-[var(--admin-primary)] hover:underline">
+            Open full-size photo (new tab)
+          </span>
+        </a>
+      ) : <div role="status"><LoadingState label="Loading payment photo…" /></div>}
+    </div>
+  );
 }
 
 export default function AdminTransactionDetailPage() {
-  const params = useParams<{ id: string }>();
-  const transactionId = params.id;
+  const { id } = useParams<{ id: string }>();
+  return <TransactionReview key={id} transactionId={id} />;
+}
 
-  const [view, setView] = useState<DetailView | null>(null);
+function TransactionReview({ transactionId }: { transactionId: string }) {
+  const router = useRouter();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [order, setOrder] = useState<TransactionDetailData | null>(null);
+  const [payment, setPayment] = useState<AdminPaymentItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [payment, setPayment] = useState<AdminPaymentItem | null>(null);
-  const [approveOpen, setApproveOpen] = useState(false);
-  const [rejectOpen, setRejectOpen] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [request, setRequest] = useState(0);
+  const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [acting, setActing] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!transactionId) return;
-    setLoading(true);
-    setLoadError(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    try {
-      const data = await getAdminTransactionDetail(transactionId);
-      setView(realToView(data));
-    } catch (error) {
-      setView(null);
-      setLoadError(error instanceof Error ? error.message : "Failed to load transaction");
+    async function load() {
+      const [orderResult, paymentResult] = await Promise.allSettled([
+        getAdminTransactionDetail(transactionId, signal),
+        getAdminPaymentByTransaction(transactionId, signal),
+      ]);
+      if (signal.aborted) return;
+
+      if ([orderResult, paymentResult].some((result) =>
+        result.status === "rejected" && result.reason instanceof AdminAuthRequiredError
+      )) {
+        router.replace("/admin/login");
+        return;
+      }
+
+      if (orderResult.status === "fulfilled") {
+        setOrder(orderResult.value);
+        setLoadError(null);
+      } else {
+        setOrder(null);
+        setLoadError(orderResult.reason instanceof Error ? orderResult.reason.message : "Could not load this order.");
+      }
+
+      if (paymentResult.status === "fulfilled") {
+        setPayment(paymentResult.value);
+        setPaymentError(null);
+      } else {
+        setPayment(null);
+        setPaymentError(paymentResult.reason instanceof Error ? paymentResult.reason.message : "Could not load payment details.");
+      }
       setLoading(false);
+    }
+
+    load();
+    return () => controller.abort();
+  }, [transactionId, request, router]);
+
+  useEffect(() => {
+    if (decision) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [decision]);
+
+  function refresh() {
+    setLoading(true);
+    setRequest((value) => value + 1);
+  }
+
+  async function submitDecision() {
+    if (!order || !payment || payment.status !== "WAITING_CONFIRMATION" || !decision || acting) return;
+    setActing(true);
+    try {
+      if (decision === "approve") {
+        await approvePayment(payment.paymentId);
+      } else {
+        await rejectPayment(payment.paymentId, rejectReason.trim() || undefined);
+      }
+    } catch (cause) {
+      setActing(false);
+      if (cause instanceof AdminAuthRequiredError) {
+        router.replace("/admin/login");
+        return;
+      }
+      toast.error(cause instanceof Error ? cause.message : "Could not save the decision.");
+      setDecision(null);
+      refresh();
       return;
     }
 
-    // An order placed before the payment service existed simply has no payment.
-    try {
-      setPayment(await getAdminPaymentByTransaction(transactionId));
-    } catch {
-      setPayment(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [transactionId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  async function handleApprove() {
-    if (!payment) return;
-    setActing(true);
-    try {
-      await approvePayment(payment.paymentId);
-      toast.success(`Payment for ${payment.orderId} approved`);
-      setApproveOpen(false);
-      load();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to approve payment");
-    } finally {
-      setActing(false);
-    }
+    toast.success(
+      decision === "approve"
+        ? `Payment for ${order.orderId} accepted`
+        : `Payment for ${order.orderId} rejected`,
+    );
+    router.push(PAYMENTS_HREF);
   }
 
-  async function handleReject() {
-    if (!payment) return;
-    setActing(true);
-    try {
-      await rejectPayment(payment.paymentId, rejectReason.trim() || undefined);
-      toast.success(`Payment for ${payment.orderId} rejected`);
-      setRejectOpen(false);
-      setRejectReason("");
-      load();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to reject payment");
-    } finally {
-      setActing(false);
-    }
-  }
+  if (loading) return <div role="status"><LoadingState label="Loading transaction…" /></div>;
 
-  if (loading) return <LoadingState label="Loading transaction…" />;
-
-  if (!view) {
+  if (!order) {
     return (
       <div className="flex flex-col items-center gap-4 py-16 text-center">
-        <p className="text-sm font-semibold text-[var(--admin-heading)]">Transaction not found</p>
-        {loadError && <p className="text-xs text-[var(--admin-muted)]">{loadError}</p>}
-        <Link href="/admin/transactions" className={secondaryButtonClass}>
-          Back to transactions
-        </Link>
+        <p role="alert" className="text-sm font-semibold text-[var(--admin-heading)]">{loadError || "Could not load this order."}</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Link href={PAYMENTS_HREF} className={secondaryButtonClass}>Back to payments</Link>
+          <button type="button" onClick={refresh} className={primaryButtonClass}>Retry</button>
+        </div>
       </div>
     );
   }
 
   const canDecide = payment?.status === "WAITING_CONFIRMATION";
+  const currentStatus = payment?.status ?? order.status;
+  const address = order.address;
+  const isPickup = order.deliveryMethod === "PICKUP";
+  const cityLine = [address?.city, address?.province, address?.postalCode].filter(Boolean).join(", ");
+  const customerName = address?.recipientName ?? payment?.payerName ?? "Not recorded";
+  const paymentMethodLabel = payment?.channelLabel
+    ?? payment?.method?.replaceAll("_", " ")
+    ?? "Awaiting selection";
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin/transactions"
-            aria-label="Back to transactions"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--admin-border)] text-[var(--admin-muted)] transition-colors hover:bg-[var(--admin-surface-2)]"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="h-4 w-4">
-              <path d="M19 12H5m7-7-7 7 7 7" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <Link href={PAYMENTS_HREF} className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-[var(--admin-primary)] hover:underline">
+            <span aria-hidden="true">←</span> Payment inbox
           </Link>
-          <div>
-            <div className="flex items-center gap-3">
-              <h2 className="font-headline text-lg font-extrabold tracking-[-0.03em] text-[var(--admin-heading)]">
-                {view.orderId}
-              </h2>
-              <StatusBadge status={view.status} />
-            </div>
-            {view.createdAt && <p className="text-xs text-[var(--admin-muted)]">{formatDateTime(view.createdAt)}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="break-all font-headline text-2xl font-extrabold tracking-tight text-[var(--admin-heading)]">{order.orderId}</h2>
+            <StatusBadge status={currentStatus} />
           </div>
         </div>
+        <button type="button" onClick={refresh} className={secondaryButtonClass}>Refresh</button>
+      </div>
 
-        {canDecide && (
-          <div className="flex items-center gap-2">
-            <button onClick={() => setApproveOpen(true)} className={primaryButtonClass}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="h-4 w-4">
-                <path d="M20 6 9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              Approve payment
+      {paymentError && <p role="alert" className="text-sm text-[var(--admin-danger)]">{paymentError}</p>}
+
+      <SectionCard title="Total & time">
+        <div className="rounded-2xl border border-dashed border-[var(--admin-border)] bg-[var(--admin-surface-2)] px-6 py-5">
+          <p className={labelClass}>Grand total</p>
+          <p className="font-headline text-4xl font-extrabold tracking-[-0.04em] tabular-nums text-[var(--admin-primary)]">
+            {formatRupiah(order.grandTotal)}
+          </p>
+        </div>
+        <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Created">{payment ? formatDateTime(payment.createdAt) : "Not recorded"}</Field>
+          <Field label="Payment submitted">{payment?.submittedAt ? formatDateTime(payment.submittedAt) : "Not submitted yet"}</Field>
+          {payment?.status === "WAITING_PAYMENT" && (
+            <Field label="Payment deadline">{formatDateTime(payment.expiresAt)}</Field>
+          )}
+          {payment?.reviewedAt && (
+            <Field label="Reviewed">
+              {formatDateTime(payment.reviewedAt)}{payment.reviewedBy ? ` by ${payment.reviewedBy}` : ""}
+            </Field>
+          )}
+        </dl>
+      </SectionCard>
+
+      <SectionCard title="Customer">
+        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Name">{customerName}</Field>
+          <Field label="Phone">{address?.recipientPhone || "Not recorded"}</Field>
+          {payment?.payerName && payment.payerName !== address?.recipientName && (
+            <Field label="Sent from account">{payment.payerName}</Field>
+          )}
+        </dl>
+      </SectionCard>
+
+      <SectionCard title="Payment method">
+        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Method">{paymentMethodLabel}</Field>
+          {payment?.payerNote && <Field label="Customer note">{payment.payerNote}</Field>}
+          {payment?.rejectionReason && (
+            <div className="min-w-0 sm:col-span-2">
+              <dt className={labelClass}>Rejection reason</dt>
+              <dd className="break-words text-sm font-bold text-[var(--admin-danger)]">{payment.rejectionReason}</dd>
+            </div>
+          )}
+        </dl>
+      </SectionCard>
+
+      <SectionCard title="Delivery">
+        <p className="text-sm font-bold text-[var(--admin-heading)]">
+          {order.deliveryMethod ? DELIVERY_LABELS[order.deliveryMethod] : "Not set"}
+        </p>
+        {isPickup ? (
+          <p className="mt-2 text-sm text-[var(--admin-muted)]">The customer collects this order at the store.</p>
+        ) : address ? (
+          <div className="mt-3 space-y-1 break-words text-sm text-[var(--admin-text)]">
+            {address.addressLine && <p>{address.addressLine}</p>}
+            {cityLine && <p>{cityLine}</p>}
+            {address.addressLabel && <p className="text-[var(--admin-muted)]">Label · {address.addressLabel}</p>}
+            {address.deliveryNotes && <p className="text-[var(--admin-muted)]">Notes · {address.deliveryNotes}</p>}
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-[var(--admin-muted)]">No address recorded.</p>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Payment photo" subtitle="Compare the transfer amount and name with the total above.">
+        {payment?.proofImageUrl ? (
+          <>
+            <PaymentProof key={`${payment.paymentId}-${payment.proofUploadedAt}`} payment={payment} />
+            {payment.proofUploadedAt && (
+              <p className="mt-2 text-xs text-[var(--admin-muted)]">Uploaded {formatDateTime(payment.proofUploadedAt)}</p>
+            )}
+          </>
+        ) : (
+          <p className="rounded-xl border border-dashed border-[var(--admin-border)] p-4 text-sm text-[var(--admin-muted)]">
+            No photo uploaded.
+          </p>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Items">
+        {order.items.length > 0 ? (
+          <ul className="divide-y divide-[var(--admin-border)]">
+            {order.items.map((item, index) => (
+              <li key={`${item.productName}-${item.productUnit}-${index}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 first:pt-0">
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-bold text-[var(--admin-heading)]">{item.productName}</p>
+                  <p className="text-xs text-[var(--admin-muted)]">{item.quantity} × {item.productUnit} · {formatRupiah(item.price)} per unit</p>
+                </div>
+                <p className="ml-auto whitespace-nowrap text-sm font-semibold tabular-nums text-[var(--admin-heading)]">{formatRupiah(item.subTotal)}</p>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-[var(--admin-muted)]">No items recorded.</p>}
+      </SectionCard>
+
+      <SectionCard
+        title="Decision"
+        subtitle={
+          canDecide
+            ? "Accepting releases the order. Rejecting cancels it and the customer sees your reason."
+            : !payment
+              ? "Payment details are unavailable, so a decision cannot be submitted right now."
+              : payment.status === "WAITING_PAYMENT"
+                ? "Waiting for the customer to select a payment method and submit confirmation before you can accept or reject."
+                : `This payment is already ${payment.status.replaceAll("_", " ").toLowerCase()} and can no longer be changed.`
+        }
+      >
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Link href={PAYMENTS_HREF} className={secondaryButtonClass}>
+            Back to payment inbox
+          </Link>
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              disabled={!canDecide}
+              onClick={() => { setRejectReason(""); setDecision("reject"); }}
+              className={`${dangerButtonClass} disabled:cursor-not-allowed disabled:opacity-50`}
+            >
+              Reject payment
             </button>
             <button
-              onClick={() => {
-                setRejectOpen(true);
-                setRejectReason("");
-              }}
-              className={dangerButtonClass}
+              type="button"
+              disabled={!canDecide}
+              onClick={() => setDecision("approve")}
+              className={`${primaryButtonClass} disabled:cursor-not-allowed disabled:opacity-50`}
             >
-              Reject
+              Accept payment
             </button>
           </div>
+        </div>
+      </SectionCard>
+
+      <dialog
+        ref={dialog}
+        aria-labelledby="payment-decision-title"
+        onCancel={(event) => { event.preventDefault(); if (!acting) setDecision(null); }}
+        className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-[24px] border border-[var(--admin-border)] bg-[var(--admin-surface)] p-6 text-[var(--admin-text)] shadow-[var(--admin-shadow-elevated)] backdrop:bg-black/45"
+      >
+        <h3 id="payment-decision-title" className="mb-3 font-headline text-lg font-extrabold text-[var(--admin-heading)]">
+          {decision === "approve" ? "Accept this payment?" : "Reject this payment?"}
+        </h3>
+        <p className="text-sm">
+          {decision === "approve"
+            ? `Confirm you received ${formatRupiah(payment?.amount ?? order.grandTotal)} for order ${order.orderId}.`
+            : `Rejecting payment for order ${order.orderId} will cancel the order.`}
+        </p>
+        {decision === "reject" && (
+          <label className={`${labelClass} mt-4`}>
+            Reason shared with the customer (optional)
+            <textarea value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} rows={3} maxLength={255} className={`${inputClass} mt-1`} />
+          </label>
         )}
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <SectionCard title="Items" className="xl:col-span-2">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-[var(--admin-border)]">
-                <th className={thClass}>Product</th>
-                <th className={thClass}>Unit</th>
-                <th className={thClass}>Price</th>
-                <th className={thClass}>Qty</th>
-                <th className={`${thClass} text-right`}>Subtotal</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--admin-border)]">
-              {view.items.map((item, index) => (
-                <tr key={`${item.productName}-${index}`}>
-                  <td className={`${tdClass} font-semibold text-[var(--admin-heading)]`}>{item.productName}</td>
-                  <td className={tdClass}>{item.productUnit}</td>
-                  <td className={tdClass}>{formatRupiah(item.price)}</td>
-                  <td className={tdClass}>{item.quantity}</td>
-                  <td className={`${tdClass} text-right font-semibold text-[var(--admin-heading)]`}>
-                    {formatRupiah(item.subTotal)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t-2 border-[var(--admin-border)]">
-                <td colSpan={4} className={`${tdClass} font-bold uppercase tracking-[0.1em] text-[var(--admin-muted)]`}>
-                  Grand total
-                </td>
-                <td className={`${tdClass} text-right font-headline text-base font-extrabold text-[var(--admin-primary)]`}>
-                  {formatRupiah(view.grandTotal)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </SectionCard>
-
-        <SectionCard title="Customer & delivery">
-          <div className="flex flex-col gap-4">
-            <div>
-              <p className="text-[0.65rem] font-bold uppercase tracking-[0.16em] text-[var(--admin-muted)]">Recipient</p>
-              <p className="mt-1 text-sm font-semibold text-[var(--admin-heading)]">{view.customerName}</p>
-              <p className="text-xs text-[var(--admin-muted)]">{view.customerPhone}</p>
-            </div>
-            <div>
-              <p className="text-[0.65rem] font-bold uppercase tracking-[0.16em] text-[var(--admin-muted)]">Address</p>
-              {view.addressLines.map((line) => (
-                <p key={line} className="mt-1 text-sm text-[var(--admin-text)]">
-                  {line}
-                </p>
-              ))}
-            </div>
-            <div>
-              <p className="text-[0.65rem] font-bold uppercase tracking-[0.16em] text-[var(--admin-muted)]">Payment</p>
-              {payment ? (
-                <div className="mt-1.5 flex flex-col gap-1.5">
-                  <StatusBadge status={payment.status} />
-                  <p className="text-xs text-[var(--admin-text)]">
-                    {payment.channelLabel ?? "Method not chosen yet"}
-                  </p>
-                  {payment.payerName && (
-                    <p className="text-xs text-[var(--admin-muted)]">Sender: {payment.payerName}</p>
-                  )}
-                  {payment.payerNote && (
-                    <p className="text-xs text-[var(--admin-muted)]">Note: {payment.payerNote}</p>
-                  )}
-                  {payment.submittedAt && (
-                    <p className="text-xs text-[var(--admin-muted)]">
-                      Submitted {formatDateTime(payment.submittedAt)}
-                    </p>
-                  )}
-                  {payment.reviewedAt && (
-                    <p className="text-xs text-[var(--admin-muted)]">
-                      Reviewed {formatDateTime(payment.reviewedAt)}
-                      {payment.reviewedBy ? ` by ${payment.reviewedBy}` : ""}
-                    </p>
-                  )}
-                  {payment.rejectionReason && (
-                    <p className="text-xs text-[var(--admin-danger)]">{payment.rejectionReason}</p>
-                  )}
-                </div>
-              ) : (
-                <p className="mt-1.5 text-xs text-[var(--admin-muted)]">
-                  No payment record for this order.
-                </p>
-              )}
-            </div>
-            <div>
-              <p className="text-[0.65rem] font-bold uppercase tracking-[0.16em] text-[var(--admin-muted)]">Transaction ID</p>
-              <p className="mt-1 break-all font-mono text-xs text-[var(--admin-text)]">{view.transactionId}</p>
-            </div>
-          </div>
-        </SectionCard>
-      </div>
-
-      <Modal open={approveOpen} onClose={() => setApproveOpen(false)} title="Approve payment">
-        <p className="text-sm text-[var(--admin-text)]">
-          Approve the payment for order <strong>{view.orderId}</strong> from <strong>{view.customerName}</strong> (
-          {formatRupiah(view.grandTotal)})? This marks the order as paid and updates product sold counts.
-        </p>
-        <p className="mt-2 text-xs text-[var(--admin-muted)]">
-          Check the money has actually arrived before approving. This cannot be undone.
-        </p>
-        <div className="mt-6 flex justify-end gap-3">
-          <button onClick={() => setApproveOpen(false)} className={secondaryButtonClass}>
-            Cancel
-          </button>
-          <button onClick={handleApprove} disabled={acting} className={primaryButtonClass}>
-            {acting ? "Approving…" : "Yes, approve"}
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => setDecision(null)} disabled={acting} className={secondaryButtonClass}>Cancel</button>
+          <button type="button" onClick={submitDecision} disabled={acting} className={decision === "approve" ? primaryButtonClass : dangerButtonClass}>
+            {acting ? "Saving…" : decision === "approve" ? "Accept payment" : "Reject payment"}
           </button>
         </div>
-      </Modal>
-
-      <Modal open={rejectOpen} onClose={() => setRejectOpen(false)} title="Reject payment">
-        <p className="text-sm text-[var(--admin-text)]">
-          Order <strong>{view.orderId}</strong> will be cancelled and the customer will see your reason.
-        </p>
-        <div className="mt-4">
-          <label className={labelClass}>Reason (optional)</label>
-          <textarea
-            value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
-            maxLength={255}
-            rows={3}
-            placeholder="e.g. no transfer received for this amount"
-            className={`${inputClass} resize-none`}
-          />
-        </div>
-        <div className="mt-6 flex justify-end gap-3">
-          <button onClick={() => setRejectOpen(false)} className={secondaryButtonClass}>
-            Cancel
-          </button>
-          <button onClick={handleReject} disabled={acting} className={dangerButtonClass}>
-            {acting ? "Rejecting…" : "Reject payment"}
-          </button>
-        </div>
-      </Modal>
+      </dialog>
     </div>
   );
 }

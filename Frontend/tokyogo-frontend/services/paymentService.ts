@@ -10,11 +10,17 @@ export type PaymentStatus =
   | "REJECTED"
   | "EXPIRED";
 
-export type PaymentMethod = "QRIS" | "BANK_TRANSFER";
+export type PaymentMethod =
+  | "BANK_TRANSFER"
+  | "QRIS"
+  | "E_WALLET"
+  | "COD"
+  | "TOKYO_POINT";
 
 export interface PaymentChannel {
   code: string;
   method: PaymentMethod;
+  requiresProof?: boolean;
   label: string;
   accountNumber: string | null;
   accountName: string | null;
@@ -29,6 +35,10 @@ export interface PaymentData {
   amount: number;
   status: PaymentStatus;
   method: PaymentMethod | null;
+  deliveryMethod?: "PICKUP" | "LOCAL_DELIVERY" | "OUTSIDE_DELIVERY" | null;
+  proofImageUrl?: string | null;
+  proofUploadedAt?: string | null;
+  requiresProof?: boolean;
   channelCode: string | null;
   expiresAt: string;
   /** Server-side truth for the countdown; the page ticks down from here. */
@@ -98,6 +108,39 @@ export async function selectPaymentMethod(paymentId: string, channelCode: string
     { method: "POST", body: JSON.stringify({ channelCode }) },
   );
   return json.data;
+}
+
+export async function uploadPaymentProof(paymentId: string, file: File): Promise<PaymentData> {
+  const body = new FormData();
+  body.append("file", file);
+
+  const json = await paymentFetch<PaymentData>(
+    `/tokyo/gropup/payment/${encodeURIComponent(paymentId)}/proof`,
+    { method: "POST", body },
+  );
+  return json.data;
+}
+
+export async function getCustomerPaymentProof(paymentId: string, signal?: AbortSignal): Promise<Blob> {
+  let response: Response;
+
+  try {
+    response = await authFetch(
+      `${PAYMENT_API_BASE_URL}/tokyo/gropup/payment/${encodeURIComponent(paymentId)}/proof`,
+      { method: "GET", signal, cache: "no-store" },
+    );
+  } catch (error) {
+    if (error instanceof AuthRequiredError) {
+      throw new Error("AUTH_REQUIRED");
+    }
+    throw error;
+  }
+
+  if (!response.ok) {
+    throw new Error("Could not load uploaded proof");
+  }
+
+  return response.blob();
 }
 
 export async function confirmPayment(

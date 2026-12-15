@@ -80,10 +80,12 @@ async function refreshAccessToken(): Promise<string> {
   return refreshPromise;
 }
 
-function buildHeaders(headers?: HeadersInit, token?: string): Headers {
+function buildHeaders(headers?: HeadersInit, token?: string, isFormData = false): Headers {
   const finalHeaders = new Headers(headers);
 
-  if (!finalHeaders.has("Content-Type")) {
+  if (isFormData) {
+    finalHeaders.delete("Content-Type");
+  } else if (!finalHeaders.has("Content-Type")) {
     finalHeaders.set("Content-Type", "application/json");
   }
 
@@ -101,9 +103,11 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
     throw new AuthRequiredError();
   }
 
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+
   const firstResponse = await fetch(input, {
     ...init,
-    headers: buildHeaders(init.headers, token),
+    headers: buildHeaders(init.headers, token, isFormData),
   });
 
   if (firstResponse.status !== 401 && firstResponse.status !== 403) {
@@ -114,7 +118,7 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
 
   return fetch(input, {
     ...init,
-    headers: buildHeaders(init.headers, newToken),
+    headers: buildHeaders(init.headers, newToken, isFormData),
   });
 }
 

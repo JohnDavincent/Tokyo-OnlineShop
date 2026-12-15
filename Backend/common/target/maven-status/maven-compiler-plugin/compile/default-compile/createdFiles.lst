@@ -7,10 +7,12 @@ com\tokyo\common\exception\ConflictException.class
 com\tokyo\common\exception\GlobalExceptionHandler.class
 com\tokyo\common\exception\NotFoundException.class
 com\tokyo\common\dto\BaseResponse.class
+com\tokyo\common\enums\DeliveryMethod.class
 com\tokyo\common\dto\PagingResponse$PagingResponseBuilder.class
 com\tokyo\common\security\JwtService.class
 com\tokyo\common\dto\PagingResponse.class
 com\tokyo\common\event\KafkaTopics.class
+com\tokyo\common\dto\PagingRequest.class
 com\tokyo\common\entity\BaseEntity.class
 com\tokyo\common\config\SpringSecurityAuditorAware.class
 com\tokyo\common\Main.class

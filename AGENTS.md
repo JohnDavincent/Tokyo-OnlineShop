@@ -8,7 +8,7 @@
 Use `scripts/verify_store.py` instead of raw `curl` to verify local microservices with minimal token usage. All target URLs are hard-locked to `localhost` / `127.0.0.1` and read credentials from `.env.local` (never commit secrets).
 
 ### Prerequisites
-- Start the local backend stack (`infra/docker-compose.yml` or Maven) with `user-services` running under the `local` Spring profile (`SPRING_PROFILES_ACTIVE=local`) so `LocalTestAccountSeeder` seeds `agent.customer@local.test` (`089999000001`) and `agent.admin@local.test`.
+- Start the local backend stack (`infra/docker-compose.yml` now sets `SPRING_PROFILES_ACTIVE=local` by default for `user-services`) or launch `UserServices (local)` in IntelliJ / `powershell -File scripts/run_user_local.ps1` so `LocalTestAccountSeeder` seeds `agent.customer@local.test` (`089999000001`) and `agent.admin@local.test`.
 - Ensure Python `requests` is installed (`pip install requests`).
 
 ### Commands

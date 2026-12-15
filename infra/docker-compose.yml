@@ -108,6 +108,7 @@ services:
       <<: *backend-environment
       SERVER_PORT: 5100
       SPRING_APPLICATION_NAME: user-services
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
     ports:
       - "127.0.0.1:5100:5100"
     depends_on: *backend-dependencies

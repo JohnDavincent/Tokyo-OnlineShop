@@ -23,7 +23,8 @@ export interface AdminTransactionListParams {
 }
 
 export async function getAdminTransactionList(
-  params: AdminTransactionListParams = {}
+  params: AdminTransactionListParams = {},
+  signal?: AbortSignal,
 ): Promise<TransactionPagingResponse<AdminTransactionListItem>> {
   const query = new URLSearchParams();
   if (params.currentPage) query.set("currentPage", String(params.currentPage));
@@ -34,16 +35,19 @@ export async function getAdminTransactionList(
   if (params.keyword) query.set("keyword", params.keyword);
 
   const url = `${TRANSACTION_API_BASE_URL}/tokyo/gropup/ad-min/transaction/list?${query.toString()}`;
-  const response = await adminFetch(url, { method: "GET" });
+  const response = await adminFetch(url, { method: "GET", signal });
   if (!response.ok) throw new Error(await parseApiError(response, "Failed to fetch transactions"));
   const json = await response.json();
   return json.data;
 }
 
-export async function getAdminTransactionDetail(transactionId: string): Promise<TransactionDetailData> {
+export async function getAdminTransactionDetail(
+  transactionId: string,
+  signal?: AbortSignal,
+): Promise<TransactionDetailData> {
   const response = await adminFetch(
     `${TRANSACTION_API_BASE_URL}/tokyo/gropup/ad-min/transaction/${encodeURIComponent(transactionId)}`,
-    { method: "GET" },
+    { method: "GET", signal },
   );
   if (!response.ok) throw new Error(await parseApiError(response, "Failed to fetch transaction detail"));
   const json = await response.json();

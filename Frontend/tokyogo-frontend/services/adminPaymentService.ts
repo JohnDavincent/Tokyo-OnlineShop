@@ -11,6 +11,8 @@ export interface AdminPaymentItem {
   status: PaymentStatus;
   method: PaymentMethod | null;
   channelLabel: string | null;
+  proofImageUrl?: string | null;
+  proofUploadedAt?: string | null;
   payerName: string | null;
   payerNote: string | null;
   submittedAt: string | null;
@@ -42,6 +44,7 @@ async function call<T>(path: string, init: RequestInit, fallback: string): Promi
 
 export async function getAdminPaymentInbox(
   params: AdminPaymentListParams = {},
+  signal?: AbortSignal,
 ): Promise<TransactionPagingResponse<AdminPaymentItem>> {
   const query = new URLSearchParams();
   if (params.currentPage) query.set("currentPage", String(params.currentPage));
@@ -53,7 +56,7 @@ export async function getAdminPaymentInbox(
 
   return call(
     `/tokyo/gropup/ad-min/payment/inbox?${query.toString()}`,
-    { method: "GET" },
+    { method: "GET", signal },
     "Failed to fetch payments",
   );
 }
@@ -70,12 +73,31 @@ export async function getAdminPaymentDetail(paymentId: string): Promise<AdminPay
   );
 }
 
-export async function getAdminPaymentByTransaction(transactionId: string): Promise<AdminPaymentItem> {
-  return call(
-    `/tokyo/gropup/ad-min/payment/transaction/${encodeURIComponent(transactionId)}`,
-    { method: "GET" },
-    "Failed to fetch payment for this order",
+export async function getAdminPaymentByTransaction(
+  transactionId: string,
+  signal?: AbortSignal,
+): Promise<AdminPaymentItem | null> {
+  const response = await adminFetch(
+    `${PAYMENT_API_BASE_URL}/tokyo/gropup/ad-min/payment/transaction/${encodeURIComponent(transactionId)}`,
+    { signal },
   );
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to fetch payment for this order"));
+  const json = await response.json();
+  return json.data;
+}
+
+export async function getAdminPaymentProof(paymentId: string, signal: AbortSignal): Promise<Blob> {
+  const response = await adminFetch(
+    `${PAYMENT_API_BASE_URL}/tokyo/gropup/ad-min/payment/${encodeURIComponent(paymentId)}/proof`,
+    { signal, cache: "no-store" },
+  );
+  if (!response.ok) throw new Error(await parseApiError(response, "Could not load payment proof"));
+  const photo = await response.blob();
+  if (!["image/png", "image/jpeg", "image/webp"].includes(photo.type)) {
+    throw new Error("This payment proof could not be opened as an image.");
+  }
+  return photo;
 }
 
 export async function approvePayment(paymentId: string): Promise<AdminPaymentItem> {

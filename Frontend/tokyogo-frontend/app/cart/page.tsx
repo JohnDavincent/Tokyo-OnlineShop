@@ -16,7 +16,38 @@ import LoginPromptModal from "../components/LoginPromptModal";
 import { normalizeUnit } from "../../services/config";
 import { useAuth } from "../../hooks/useAuth";
 import { UserAddress, getUserAddressList } from "../../services/authService";
-import { checkoutTransaction, TransactionResponse } from "../../services/transactionService";
+import {
+  checkoutTransaction,
+  DeliveryMethod,
+  DeliveryMethodOption,
+  getDeliveryMethods,
+  TransactionResponse,
+} from "../../services/transactionService";
+
+const DEFAULT_DELIVERY_METHODS: DeliveryMethodOption[] = [
+  {
+    code: "PICKUP",
+    label: "Ambil di Toko",
+    description: "Pickup • Ambil langsung di toko",
+    requiresAddress: false,
+  },
+  {
+    code: "LOCAL_DELIVERY",
+    label: "Antar Sekitar Guntung",
+    description: "Delivery • Sekitar Guntung",
+    requiresAddress: true,
+  },
+  {
+    code: "OUTSIDE_DELIVERY",
+    label: "Antar Luar Guntung",
+    description: "Delivery • Luar Guntung",
+    requiresAddress: true,
+  },
+];
+
+function findDeliveryLabel(method?: DeliveryMethod | null, options: DeliveryMethodOption[] = DEFAULT_DELIVERY_METHODS) {
+  return options.find((item) => item.code === method)?.label ?? "Ambil di Toko";
+}
 
 function resolveProductImage(url?: string) {
   if (!url) {
@@ -376,6 +407,7 @@ function CheckoutReviewModal({
   items,
   grandTotal,
   selectedAddress,
+  selectedDelivery,
   isProcessing,
 }: {
   isOpen: boolean;
@@ -384,6 +416,7 @@ function CheckoutReviewModal({
   items: CartListItem[];
   grandTotal: number;
   selectedAddress: UserAddress | null;
+  selectedDelivery: DeliveryMethodOption;
   isProcessing: boolean;
 }) {
   if (!isOpen) return null;
@@ -426,10 +459,42 @@ function CheckoutReviewModal({
 
         {/* Scrollable content */}
         <div className="relative overflow-y-auto overscroll-contain px-6 py-5 space-y-5">
-          {/* Delivery Address */}
+          {/* Metode Pengiriman */}
           <div>
-            <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-black/40 mb-3">Deliver To</p>
-            {addr ? (
+            <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-black/40 mb-3">
+              Metode Pengiriman
+            </p>
+            <div className="flex items-center gap-3 rounded-2xl border border-primary/25 bg-primary/[0.04] p-4">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <TruckIcon className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-extrabold text-[#101210]">{selectedDelivery.label}</p>
+                <p className="text-xs font-medium text-black/50 mt-0.5">{selectedDelivery.description}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Delivery Address / Pickup Location */}
+          <div>
+            <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-black/40 mb-3">
+              {selectedDelivery.requiresAddress ? "Deliver To" : "Pickup Location"}
+            </p>
+            {!selectedDelivery.requiresAddress ? (
+              <div className="rounded-2xl border border-black/[0.06] bg-[#f6f8f5] p-4">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <MapPinIcon className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-extrabold text-[#101210]">Toko Tokyo GO</p>
+                    <p className="mt-1 text-xs font-semibold text-black/55">
+                      Jl. Yos Sudarso Pelantar 1, Sei Guntung
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : addr ? (
               <div className="rounded-2xl border border-black/[0.06] bg-[#f6f8f5] p-4">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -624,28 +689,47 @@ function CheckoutConfirmationModal({
           </div>
         </div>
 
-        {/* Delivery Address */}
-        <div className="px-7 pb-5">
-          <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-black/40 mb-3">Deliver To</p>
-          <div className="rounded-2xl border border-black/[0.06] bg-[#f6f8f5] p-4">
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary mt-0.5">
-                <MapPinIcon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-[#101210]">
-                  {addr.recipientName}
-                </p>
-                <p className="text-xs text-black/45 mt-0.5">{addr.recipientPhoneNumber}</p>
-                <p className="mt-2 text-sm leading-relaxed text-black/60">
-                  {addr.address}, {addr.city}
-                  {addr.province ? `, ${addr.province}` : ""} {addr.postalCode}
-                </p>
-                {addr.notes && (
-                  <p className="mt-1.5 text-xs italic text-black/40">Note: {addr.notes}</p>
-                )}
-              </div>
+        {/* Delivery Address / Pickup */}
+        <div className="px-7 pb-5 space-y-4">
+          <div>
+            <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-black/40 mb-2">
+              Metode Pengiriman
+            </p>
+            <div className="rounded-2xl border border-black/[0.06] bg-[#f6f8f5] px-4 py-3 text-sm font-bold text-[#101210]">
+              {findDeliveryLabel(data.deliveryMethod)}
             </div>
+          </div>
+
+          <div>
+            <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-black/40 mb-3">
+              {data.deliveryMethod === "PICKUP" && !addr ? "Pickup Location" : "Deliver To"}
+            </p>
+            {addr ? (
+              <div className="rounded-2xl border border-black/[0.06] bg-[#f6f8f5] p-4">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary mt-0.5">
+                    <MapPinIcon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-[#101210]">
+                      {addr.recipientName}
+                    </p>
+                    <p className="text-xs text-black/45 mt-0.5">{addr.recipientPhoneNumber}</p>
+                    <p className="mt-2 text-sm leading-relaxed text-black/60">
+                      {addr.address}, {addr.city}
+                      {addr.province ? `, ${addr.province}` : ""} {addr.postalCode}
+                    </p>
+                    {addr.notes && (
+                      <p className="mt-1.5 text-xs italic text-black/40">Note: {addr.notes}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-black/[0.06] bg-[#f6f8f5] p-4 text-sm font-semibold text-black/60">
+                Toko Tokyo GO — Jl. Yos Sudarso Pelantar 1, Sei Guntung
+              </div>
+            )}
           </div>
         </div>
 
@@ -697,9 +781,14 @@ export default function CartPage() {
   const [addresses, setAddresses] = useState<UserAddress[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<UserAddress | null>(null);
   const [addressLoading, setAddressLoading] = useState(false);
+  const [deliveryMethods, setDeliveryMethods] = useState<DeliveryMethodOption[]>(DEFAULT_DELIVERY_METHODS);
+  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>("PICKUP");
   const [checkoutResult, setCheckoutResult] = useState<TransactionResponse | null>(null);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [showCheckoutReview, setShowCheckoutReview] = useState(false);
+
+  const selectedDelivery =
+    deliveryMethods.find((option) => option.code === deliveryMethod) ?? DEFAULT_DELIVERY_METHODS[0];
 
   const loadCart = useCallback(async () => {
     setLoading(true);
@@ -747,6 +836,22 @@ export default function CartPage() {
     loadAddresses();
   }, []);
 
+  useEffect(() => {
+    async function loadDeliveryMethods() {
+      const token = localStorage.getItem("token");
+      if (!token) return;
+      try {
+        const list = await getDeliveryMethods();
+        if (list.length > 0) {
+          setDeliveryMethods(list);
+        }
+      } catch {
+        // Keep DEFAULT_DELIVERY_METHODS if delivery-methods fetch is unavailable.
+      }
+    }
+    loadDeliveryMethods();
+  }, []);
+
   async function handleQuantityChange(item: CartListItem, delta: number) {
     const newQty = Math.max(0, item.quantity + delta);
     const key = `${item.productId}-${item.productUnit}`;
@@ -785,7 +890,7 @@ export default function CartPage() {
   }
 
   function openCheckoutReview() {
-    if (!selectedAddress) {
+    if (selectedDelivery.requiresAddress && !selectedAddress) {
       toast.error("Please select a delivery address first.");
       return;
     }
@@ -793,10 +898,13 @@ export default function CartPage() {
   }
 
   async function handleConfirmCheckout() {
-    if (!selectedAddress) return;
+    if (selectedDelivery.requiresAddress && !selectedAddress) return;
     setCheckoutLoading(true);
     try {
-      const result = await checkoutTransaction(selectedAddress.addressId);
+      const result = await checkoutTransaction(
+        selectedDelivery.requiresAddress ? selectedAddress?.addressId ?? null : null,
+        selectedDelivery.code,
+      );
       setShowCheckoutReview(false);
       setCheckoutResult(result);
       toast.success(result.message || "Order placed successfully!");
@@ -1012,12 +1120,65 @@ export default function CartPage() {
                 Order Summary
               </h2>
 
-              {/* ── Delivery Address ── */}
+              {/* ── Metode Pengiriman ── */}
+              <div className="mt-5">
+                <div className="mb-2.5 flex items-center gap-2 text-primary">
+                  <TruckIcon className="h-4 w-4" />
+                  <span className="text-xs font-extrabold tracking-[-0.01em] text-[#101210]">
+                    Metode Pengiriman
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2.5" role="radiogroup" aria-label="Metode Pengiriman">
+                  {deliveryMethods.map((option) => {
+                    const active = option.code === deliveryMethod;
+                    return (
+                      <button
+                        key={option.code}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setDeliveryMethod(option.code)}
+                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-all ${
+                          active
+                            ? "border-primary bg-primary/[0.04] shadow-[0_2px_10px_rgba(0,105,65,0.08)]"
+                            : "border-black/[0.08] bg-white hover:border-primary/35 hover:bg-[#f6f8f5]"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-extrabold text-[#101210]">{option.label}</p>
+                          <p className="mt-0.5 text-xs font-medium text-black/45">{option.description}</p>
+                        </div>
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                            active ? "border-primary" : "border-black/20"
+                          }`}
+                        >
+                          {active && <span className="h-2.5 w-2.5 rounded-full bg-primary" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* ── Delivery Address / Store Pickup ── */}
               <div className="mt-5">
                 <label className="mb-2 block text-[0.65rem] font-bold uppercase tracking-[0.14em] text-black/40">
-                  Deliver to
+                  {selectedDelivery.requiresAddress ? "Deliver to" : "Pickup Location"}
                 </label>
-                {addressLoading ? (
+                {!selectedDelivery.requiresAddress ? (
+                  <div className="flex items-start gap-3 rounded-2xl border border-black/[0.06] bg-[#f6f8f5] p-4">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                      <MapPinIcon className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-extrabold text-[#101210]">Toko Tokyo GO</p>
+                      <p className="mt-0.5 text-xs font-medium text-black/55">
+                        Jl. Yos Sudarso Pelantar 1, Sei Guntung
+                      </p>
+                    </div>
+                  </div>
+                ) : addressLoading ? (
                   <div className="flex items-center gap-3 rounded-2xl border border-black/6 bg-[#f6f8f5] p-4">
                     <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-black/5" />
                     <div className="flex-1 space-y-2">
@@ -1123,6 +1284,7 @@ export default function CartPage() {
         items={items}
         grandTotal={grandTotal}
         selectedAddress={selectedAddress}
+        selectedDelivery={selectedDelivery}
         isProcessing={checkoutLoading}
       />
 

@@ -135,12 +135,12 @@ export default function AdminSidebar() {
   }
 
   return (
-    <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col bg-[var(--admin-sidebar-bg)] px-4 py-6">
-      <Link href="/admin" className="flex items-center gap-3 px-2">
-        <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#7bfeb8] font-headline text-lg font-extrabold text-[#003627]">
+    <aside className="sticky top-0 flex h-dvh w-14 shrink-0 flex-col overflow-y-auto bg-[var(--admin-sidebar-bg)] px-1.5 py-4 lg:w-64 lg:px-4 lg:py-6">
+      <Link href="/admin" aria-label="Tokyo GO admin dashboard" className="flex min-h-11 items-center justify-center gap-3 lg:justify-start lg:px-2">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#7bfeb8] font-headline text-lg font-extrabold text-[#003627]">
           T
         </div>
-        <div>
+        <div className="hidden lg:block">
           <p className="font-headline text-base font-extrabold tracking-[-0.02em] text-white">Tokyo GO</p>
           <p className="text-[0.6rem] font-bold uppercase tracking-[0.22em] text-[var(--admin-sidebar-active-text)]">
             Admin Panel
@@ -148,23 +148,25 @@ export default function AdminSidebar() {
         </div>
       </Link>
 
-      <nav className="mt-8 flex flex-1 flex-col gap-1">
+      <nav aria-label="Admin navigation" className="mt-5 flex flex-1 flex-col gap-1 lg:mt-8">
         {NAV_ITEMS.map((item) => {
           const active = isActive(item.href);
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
+              title={item.label}
+              aria-current={active ? "page" : undefined}
+              className={`relative flex min-h-11 items-center justify-center gap-3 rounded-xl text-sm font-semibold transition-colors lg:justify-start lg:px-3 lg:py-2.5 ${
                 active
                   ? "bg-[var(--admin-sidebar-active-bg)] text-[var(--admin-sidebar-active-text)]"
                   : "text-[var(--admin-sidebar-text)] hover:bg-white/5 hover:text-white"
               }`}
             >
               <NavIcon name={item.icon} />
-              <span className="flex-1">{item.label}</span>
+              <span className="sr-only lg:not-sr-only lg:flex-1">{item.label}</span>
               {item.badge === "payments" && pendingPayments > 0 && (
-                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#feaa00] px-1.5 text-[0.65rem] font-extrabold text-[#003627]">
+                <span className="absolute top-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#feaa00] px-1 text-[0.6rem] font-extrabold text-[#003627] lg:static lg:h-5 lg:min-w-5 lg:px-1.5">
                   {pendingPayments > 99 ? "99+" : pendingPayments}
                 </span>
               )}
@@ -175,16 +177,17 @@ export default function AdminSidebar() {
 
       <div className="border-t border-white/10 pt-4">
         {adminEmail && (
-          <p className="truncate px-3 pb-2 text-xs text-[var(--admin-sidebar-text)]" title={adminEmail}>
+          <p className="hidden truncate px-3 pb-2 text-xs text-[var(--admin-sidebar-text)] lg:block" title={adminEmail}>
             {adminEmail}
           </p>
         )}
         <button
           onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-[var(--admin-sidebar-text)] transition-colors hover:bg-white/5 hover:text-white"
+          title="Log out"
+          className="flex min-h-11 w-full items-center justify-center gap-3 rounded-xl text-sm font-semibold text-[var(--admin-sidebar-text)] transition-colors hover:bg-white/5 hover:text-white lg:justify-start lg:px-3 lg:py-2.5"
         >
           <NavIcon name="logout" />
-          Log out
+          <span className="sr-only lg:not-sr-only">Log out</span>
         </button>
       </div>
     </aside>

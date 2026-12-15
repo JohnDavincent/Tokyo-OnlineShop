@@ -20,6 +20,10 @@ spring:
       maximum-pool-size: 3
       minimum-idle: 1
 
+  sql:
+    init:
+      mode: always
+
   jpa:
     hibernate:
       ddl-auto: update

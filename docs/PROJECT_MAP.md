@@ -8,7 +8,7 @@
 ## 1. Project Goals, Roles & Main E-Commerce Flows
 
 ### Core Intent
-Tokyo GO is an online retail/grocery platform supporting **multi-unit product pricing** (e.g., Piece / Pack / Box via `ProductUnit`), customer phone+PIN accounts with OTP verification, saved shipping addresses, server-side shopping carts, order checkout, **manual QRIS / Bank Transfer payment verification** (customer confirms transfer -> admin approves/rejects in inbox), and an admin operations panel (catalog, flash sales, vouchers, orders, payments).
+Tokyo GO is an online retail/grocery platform supporting **multi-unit product pricing** (e.g., Piece / Pack / Box via `ProductUnit`), customer phone+PIN accounts with OTP verification, saved shipping addresses, server-side shopping carts, order checkout, **manual payment verification** (customer confirms transfer -> admin approves/rejects in inbox), and an admin operations panel (catalog, flash sales, vouchers, orders, payments).
 
 ### User Roles & Auth Model
 | Role | Principal (`JWT sub`) | Authorities | Storage (FE) | Capabilities |
@@ -38,12 +38,12 @@ Tokyo GO is an online retail/grocery platform supporting **multi-unit product pr
    - Remove item: `DELETE /tokyo/gropup/cart/{cartDetailId}`.
 
 4. **Checkout, Stock & Manual Payment Flow**
-   - **Checkout:** Customer selects shipping address on `/cart` -> `POST /tokyo/gropup/transaction`.
+   - **Checkout:** Customer submits `POST /tokyo/gropup/transaction` with optional `addressId`, `deliveryMethod`, and `paymentChannelCode`. `PICKUP` is the default and snapshots the requested or default address when available. `LOCAL_DELIVERY` and `OUTSIDE_DELIVERY` require a valid saved address. `grandTotal` equals the item subtotal.
      - `transaction-services` generates `orderId` (`TOKGO-yyyyMMdd-00001`), fetches cart items via `CartClient.getCartDetail`, snapshots shipping address via `UserClient.userAddressList`, clears cart via `CartClient.deleteUserCart`, commits `Transaction` (`WAITING_PAYMENT`), and publishes `TransactionCreatedEvent` to Kafka `tokyo.transaction.created` (`AFTER_COMMIT`).
    - **Stock Behavior (Current State):** **No stock reservation or deduction occurs at checkout**, and **no stock restoration occurs on cancel/expiry**. Instead, `Product.totalSold` is incremented via `ProductClient.incrementTotalSold` *after* admin approves payment.
    - **Payment Window (No External Gateway / No Webhooks):**
      - `payment-services` consumes `tokyo.transaction.created` and idempotently opens a `Payment` (`WAITING_PAYMENT`, 30-min `expiresAt`).
-     - Customer opens `/payment/[transactionId]`, picks a configured channel (`QRIS_MAIN`, `BCA`, `MANDIRI` via `POST /payment/{id}/method`), transfers manually, and clicks "I Have Paid" (`POST /payment/{id}/confirm` -> `WAITING_CONFIRMATION`).
+     - The payment window copies the delivery method and preselects the checkout channel when it is enabled. The customer can select another enabled channel via `POST /payment/{id}/method`. Bank transfer and e-wallet require one proof photo before `POST /payment/{id}/confirm` moves the payment to `WAITING_CONFIRMATION`. QRIS, COD, and Tokyo Point can be confirmed without an upload. All channels follow the manual review flow.
      - Admin reviews `/admin/payments` inbox and calls `POST /ad-min/payment/{id}/approve` (`PAID`) or `.../reject` (`REJECTED`).
      - `PaymentExpiryScheduler` (every 60s) and lazy `lapseIfOverdue()` checks expire overdue `WAITING_PAYMENT` records -> `EXPIRED`.
      - On `PAID` / `REJECTED` / `EXPIRED`, `payment-services` publishes `PaymentCompletedEvent` to Kafka `tokyo.payment.completed` (`AFTER_COMMIT`), which `transaction-services` consumes to finalize the `Transaction`.
@@ -162,7 +162,8 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 #### D. `transaction-services` (`:5004`) — `Backend/transaction-services/src/main/java/com/tokyo/onlineshop/transactionservices/controller/`
 | Controller | Method | Full URL | Path / Query Params | Request DTO | Response DTO | Auth / Role |
 |---|---|---|---|---|---|---|
-| `TransactionController` | `POST` | `/tokyo/gropup/transaction` | — | `AddTransactionRequest { addressId? }` | `201 BaseResponse<AddTransactionResponseDto>` | Authenticated |
+| `TransactionController` | `POST` | `/tokyo/gropup/transaction` | — | `AddTransactionRequest? { addressId?, deliveryMethod?, paymentChannelCode? }` | `201 BaseResponse<AddTransactionResponseDto>` | Authenticated |
+| `TransactionController` | `GET` | `/tokyo/gropup/transaction/delivery-methods` | — | — | `BaseResponse<List<DeliveryMethodDto>>` | Authenticated |
 | `TransactionController` | `GET` | `/tokyo/gropup/transaction/list` | Query: `currentPage` (`1`), `pageSize` (`10`), `startDate?`, `endDate?` | — | `BaseResponse<PagingResponse<GetTransactionListDto>>` | Authenticated (own) |
 | `TransactionController` | `GET` | `/tokyo/gropup/transaction/{transactionId}` | Path: `transactionId` | — | `BaseResponse<GetTransactionDetailResponseDto>` | Authenticated + Owner |
 | `AdminTransactionController` | `GET` | `/tokyo/gropup/ad-min/transaction/list` | Query: `currentPage` (`1`), `pageSize` (`10`), `startDate?`, `endDate?`, `status?`, `keyword?` | — | `BaseResponse<PagingResponse<GetAdminTransactionListDto>>` | `ROLE_ADMIN` |
@@ -174,6 +175,9 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 | `PaymentController` | `GET` | `/tokyo/gropup/payment/channels` | — | — | `BaseResponse<List<PaymentChannelDto>>` | Authenticated |
 | `PaymentController` | `GET` | `/tokyo/gropup/payment/transaction/{transactionId}` | Path: `transactionId` | — | `BaseResponse<PaymentResponseDto>` | Owner or `ROLE_ADMIN` |
 | `PaymentController` | `POST` | `/tokyo/gropup/payment/{paymentId}/method` | Path: `paymentId` | `SelectPaymentMethodRequest { channelCode }` | `BaseResponse<PaymentResponseDto>` | Owner or `ROLE_ADMIN` |
+| `PaymentController` | `POST` | `/tokyo/gropup/payment/{paymentId}/proof` | Path: `paymentId` | Multipart: one `file` or `proof` part | `BaseResponse<PaymentResponseDto>` | Owner |
+| `PaymentController` | `GET` | `/tokyo/gropup/payment/{paymentId}/proof` | Path: `paymentId` | — | Image with its content type | Owner or `ROLE_ADMIN` |
+| `AdminPaymentController` | `GET` | `/tokyo/gropup/ad-min/payment/{paymentId}/proof` | Path: `paymentId` | — | Image with its content type | `ROLE_ADMIN` |
 | `PaymentController` | `POST` | `/tokyo/gropup/payment/{paymentId}/confirm` | Path: `paymentId` | `ConfirmPaymentRequest? { payerName?, note? }` | `BaseResponse<PaymentResponseDto>` | Owner or `ROLE_ADMIN` |
 | `AdminPaymentController` | `GET` | `/tokyo/gropup/ad-min/payment/inbox` | Query: `currentPage` (`1`), `pageSize` (`10`), `status` (`WAITING_CONFIRMATION`\|`ALL`\|...), `keyword?` | — | `BaseResponse<PagingResponse<AdminPaymentListDto>>` | `ROLE_ADMIN` |
 | `AdminPaymentController` | `GET` | `/tokyo/gropup/ad-min/payment/inbox/count` | — | — | `BaseResponse<PaymentInboxCountDto>` | `ROLE_ADMIN` |
@@ -197,8 +201,21 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 #### Kafka Event Bus (`Backend/common/.../event/KafkaTopics.java`)
 | Topic | Producer | Consumer | Payload | Trigger / Idempotency |
 |---|---|---|---|---|
-| `tokyo.transaction.created` | `transaction-services` (`TransactionEventPublisher`, `@TransactionalEventListener(AFTER_COMMIT)`) | `payment-services` (`TransactionCreatedListener`) | `TransactionCreatedEvent { transactionId, orderId, userId, grandTotal, createdAt }` | Triggered on checkout commit. Idempotent via `existsByTransactionId` + unique DB index. |
+| `tokyo.transaction.created` | `transaction-services` (`TransactionEventPublisher`, `@TransactionalEventListener(AFTER_COMMIT)`) | `payment-services` (`TransactionCreatedListener`) | `TransactionCreatedEvent { transactionId, orderId, userId, grandTotal, createdAt, deliveryMethod?, paymentChannelCode? }` | Triggered on checkout commit. Idempotent via `existsByTransactionId` + unique DB index. |
 | `tokyo.payment.completed` | `payment-services` (`PaymentEventPublisher`, `@TransactionalEventListener(AFTER_COMMIT)`) | `transaction-services` (`PaymentCompletedListener`) | `PaymentCompletedEvent { paymentId, transactionId, orderId, userId, outcome, reason, reviewedBy, occurredAt }` | Triggered on Admin approve/reject or expiry. Idempotent: ignores if `Transaction` already in terminal state. |
+
+### Checkout Delivery Methods and Payment Channels
+
+The shared `DeliveryMethod` enum defines `PICKUP` (Ambil di Toko), `LOCAL_DELIVERY` (Antar Sekitar Guntung), and `OUTSIDE_DELIVERY` (Antar Luar Guntung). The delivery-methods endpoint returns each option's `code`, `label`, `description`, and `requiresAddress`.
+
+- `BANK_TRANSFER` requires proof and offers `BNI` and `SEABANK`.
+- `QRIS` offers `QRIS_MAIN`, with its QR image at `/images/payment/qris.png`.
+- `E_WALLET` requires proof and offers `DANA` and `OVO`.
+- `COD` and `TOKYO_POINT` each offer a channel with the same code.
+
+Each payment can have one proof photo. The owner can upload or replace it while the payment is `WAITING_PAYMENT`. The file must be non-empty, at most 2 MiB (2,097,152 bytes), and have matching JPEG, PNG, or WebP content type and signature. The multipart request limit is 2560 KiB. Spring returns HTTP 413 for uploads that exceed its multipart limits. Proof reads return HTTP 404 when the photo is missing. Responses expose authenticated proof URLs and upload timestamps. The `payment_proofs` Compose volume persists files at `/app/uploads/payment-proofs`.
+
+For existing PostgreSQL installations created with the original two-method enum, apply [the payment method constraint migration](../infra/expand-payment-methods.sql) before enabling the new channels. Fresh databases get the expanded constraint from Hibernate.
 
 ### Backend Checkout & Settlement Sequence Diagram
 
@@ -213,7 +230,7 @@ sequenceDiagram
     participant Prod as product-services (:5001)
     actor Admin
 
-    Customer->>Tx: POST /tokyo/gropup/transaction { addressId }
+    Customer->>Tx: POST /tokyo/gropup/transaction { addressId?, deliveryMethod?, paymentChannelCode? }
     Tx->>Cart: Feign GET /cartDetail (Bearer JWT)
     Cart-->>Tx: List<CartDetailDto>
     Tx->>User: Feign GET /address/list (Bearer JWT)
@@ -226,6 +243,9 @@ sequenceDiagram
     Pay->>Pay: Insert Payment (WAITING_PAYMENT, +30m TTL)
 
     Customer->>Pay: POST /payment/{id}/method { channelCode }
+    opt Bank transfer or e-wallet
+        Customer->>Pay: POST /payment/{id}/proof (one photo)
+    end
     Customer->>Pay: POST /payment/{id}/confirm { payerName, note }
     Pay->>Pay: Payment -> WAITING_CONFIRMATION
 
@@ -348,7 +368,7 @@ flowchart LR
   - `CartServiceImp.addProduct` merges multi-unit additions into the first unit (`request.getUnit().contains(...)` bug) and lacks `@Transactional` and `quantity > 0` check.
 - **Inventory & Concurrency:**
   - `Product.stock` is **never checked or decremented**; `increment-sold` has an unlocked read-modify-write race condition.
-  - `Transaction` and `Payment` lack `@Version` optimistic locking or pessimistic locks -> concurrent expiry sweep vs. customer confirm / admin approve can race.
+  - `Transaction` lacks optimistic locking. Payment customer updates and expiry checks use pessimistic row locks. Concurrent admin reviews can still race.
   - `TransactionRepository.findLastDailyTransaction()` has no date filter and no lock/sequence -> concurrent checkouts can collide on `orderId` (no `UNIQUE` constraint).
 - **Security & Secrets:**
   - Plaintext Supabase DB credentials and `app.jwt.secret` are committed in service `application.yml`/`application.yaml` files; always override via env vars in deployment and rotate before prod.

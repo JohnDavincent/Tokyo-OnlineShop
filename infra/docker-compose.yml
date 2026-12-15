@@ -180,9 +180,12 @@ services:
     environment:
       <<: *backend-environment
       SERVER_PORT: 5101
+      APP_PAYMENT_PROOFUPLOADDIR: /app/uploads/payment-proofs
       SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:19092
     ports:
       - "127.0.0.1:5101:5101"
+    volumes:
+      - payment_proofs:/app/uploads/payment-proofs
     depends_on:
       <<: *backend-dependencies
       kafka:
@@ -193,3 +196,4 @@ volumes:
   pgdata_dev:
   kafkadata_dev:
   product_uploads:
+  payment_proofs:

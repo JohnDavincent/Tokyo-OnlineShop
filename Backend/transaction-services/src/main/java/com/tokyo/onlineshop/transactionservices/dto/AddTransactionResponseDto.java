@@ -1,5 +1,6 @@
 package com.tokyo.onlineshop.transactionservices.dto;
 
+import com.tokyo.common.enums.DeliveryMethod;
 import lombok.Builder;
 import lombok.Data;
 
@@ -18,4 +19,6 @@ public class AddTransactionResponseDto {
     private BigDecimal GrandTotal;
     private AddTransactionAddressResponseDto userAddress;
     private List<AddTransactionDetailResponseDto> transactionDetail;
+    private DeliveryMethod deliveryMethod;
+    private String paymentChannelCode;
 }

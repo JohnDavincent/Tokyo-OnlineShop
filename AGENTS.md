@@ -17,8 +17,9 @@ Use `scripts/verify_store.py` instead of raw `curl` to verify local microservice
 python scripts/verify_store.py health
 
 # 2. Run Customer E2E flow (login -> clear cart -> check product -> add to cart -> checkout -> verify total & stock)
+#    Optional: --delivery-method {PICKUP,LOCAL_DELIVERY,OUTSIDE_DELIVERY}, --channel <CODE>, --proof-file <IMAGE_PATH>
 python scripts/verify_store.py --as customer flow-customer
-python scripts/verify_store.py --as customer flow-customer --product-id <UUID> --qty 2
+python scripts/verify_store.py --as customer flow-customer --product-id <UUID> --qty 2 --delivery-method PICKUP --channel DANA --proof-file <IMAGE_PATH>
 
 # 3. Run Admin E2E flow (login -> create/update test product -> list orders -> approve payment -> verify SUCCESS)
 python scripts/verify_store.py --as admin flow-admin

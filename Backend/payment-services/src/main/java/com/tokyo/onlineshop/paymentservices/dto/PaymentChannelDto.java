@@ -9,6 +9,7 @@ import lombok.Data;
 public class PaymentChannelDto {
     private String code;
     private PaymentMethod method;
+    private boolean requiresProof;
     private String label;
     private String accountNumber;
     private String accountName;

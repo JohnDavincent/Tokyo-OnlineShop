@@ -2,6 +2,12 @@ server:
   port: 5101
 
 spring:
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 2MB
+      max-request-size: 2560KB
+
   application:
     name: payment-services
 
@@ -49,26 +55,39 @@ app:
     # How often the expiry sweep runs.
     expiry-scan-ms: 60000
     channels:
+      - code: BNI
+        method: BANK_TRANSFER
+        label: BNI
+        account-number: "0919 6577 25"
+        account-name: "Edwin Adinata"
+      - code: SEABANK
+        method: BANK_TRANSFER
+        label: SeaBank
+        account-number: "9018 7383 5099"
+        account-name: "Edwin Adinata"
       - code: QRIS_MAIN
         method: QRIS
         label: QRIS
         qr-image-url: /images/payment/qris.png
         instruction: "Scan the QR with any e-wallet or mobile banking app that supports QRIS."
-        enabled: true
-      - code: BCA
-        method: BANK_TRANSFER
-        label: Bank BCA
-        account-number: "1234567890"
-        account-name: "PT Tokyo Guntung Online"
-        instruction: "Transfer the exact amount so we can match your payment automatically."
-        enabled: true
-      - code: MANDIRI
-        method: BANK_TRANSFER
-        label: Bank Mandiri
-        account-number: "9876543210"
-        account-name: "PT Tokyo Guntung Online"
-        instruction: "Transfer the exact amount so we can match your payment automatically."
-        enabled: true
+      - code: DANA
+        method: E_WALLET
+        label: DANA
+        account-number: "0812-0000-0000"
+        account-name: "Edwin Adinata"
+      - code: OVO
+        method: E_WALLET
+        label: OVO
+        account-number: "0812-0000-0000"
+        account-name: "Edwin Adinata"
+      - code: COD
+        method: COD
+        label: COD
+        instruction: "Bayar di tempat saat pesanan tiba."
+      - code: TOKYO_POINT
+        method: TOKYO_POINT
+        label: Tokyo Point
+        instruction: "Bayar lunas pakai saldo Tokyo Point."
 
 logging:
   level:

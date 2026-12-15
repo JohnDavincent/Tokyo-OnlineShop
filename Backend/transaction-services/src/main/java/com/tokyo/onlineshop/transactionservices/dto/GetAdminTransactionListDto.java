@@ -1,5 +1,6 @@
 package com.tokyo.onlineshop.transactionservices.dto;
 
+import com.tokyo.common.enums.DeliveryMethod;
 import com.tokyo.onlineshop.transactionservices.enums.TransactionStatus;
 import lombok.Builder;
 import lombok.Getter;
@@ -21,4 +22,5 @@ public class GetAdminTransactionListDto {
     private String customerPhone;
     private LocalDateTime createdAt;
     private int itemCount;
+    private DeliveryMethod deliveryMethod;
 }

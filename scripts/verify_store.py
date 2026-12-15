@@ -180,12 +180,52 @@ def pick_product_and_unit(
     return product_id, str(unit["id"]), float(unit["sellPrice"]), detail.get("stock")
 
 
+def detect_image_mime(data: bytes, path: Path) -> tuple[str, str]:
+    """Detect image MIME type and canonical filename from magic bytes."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg", f"{path.stem}.jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", f"{path.stem}.png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", f"{path.stem}.webp"
+    raise ValueError(f"Unsupported proof image format (must be JPEG, PNG, or WebP): {path}")
+
+
+def wait_for_payment_window(
+    urls: dict[str, str], headers: dict[str, str], tx_id: str
+) -> dict[str, Any]:
+    for _ in range(20):
+        p_code, p_body = request_json(
+            "GET", f"{urls['payment']}/tokyo/gropup/payment/transaction/{tx_id}", headers=headers
+        )
+        if p_code == 200 and isinstance(p_body, dict) and p_body.get("data", {}).get("paymentId"):
+            return p_body["data"]
+        time.sleep(0.5)
+    raise RuntimeError(f"Timed out waiting for payment window on transaction {tx_id}")
+
+
 def cmd_flow_customer(
-    urls: dict[str, str], product_id: str | None, qty: int
+    urls: dict[str, str],
+    product_id: str | None,
+    qty: int,
+    delivery_method: str = "PICKUP",
+    channel_code: str | None = None,
+    proof_file: str | None = None,
 ) -> tuple[bool, dict[str, Any]]:
     steps: list[dict[str, Any]] = []
     if qty <= 0:
         return False, {"command": "flow-customer", "ok": False, "steps": [step_result("validate_args", False, "--qty must be > 0")]}
+
+    proof_path: Path | None = None
+    proof_bytes: bytes | None = None
+    proof_mime: str | None = None
+    proof_filename: str | None = None
+    if proof_file:
+        proof_path = Path(proof_file).expanduser().resolve()
+        if not proof_path.is_file():
+            return False, {"command": "flow-customer", "ok": False, "steps": [step_result("validate_args", False, f"Proof file not found: {proof_file}")]}
+        proof_bytes = proof_path.read_bytes()
+        proof_mime, proof_filename = detect_image_mime(proof_bytes, proof_path)
 
     token = login_customer(urls)
     headers = auth_headers(token)
@@ -211,18 +251,22 @@ def cmd_flow_customer(
         return False, {"command": "flow-customer", "ok": False, "steps": steps}
     steps.append(step_result("add_to_cart", True, {"http": add_code, "qty": qty}))
 
+    tx_payload: dict[str, Any] = {"deliveryMethod": delivery_method}
+    if channel_code:
+        tx_payload["paymentChannelCode"] = channel_code
+
     tx_code, tx_body = request_json(
         "POST",
         f"{urls['transaction']}/tokyo/gropup/transaction",
         headers=headers,
-        json_body={},
+        json_body=tx_payload,
     )
     tx_data = tx_body.get("data", {}) if isinstance(tx_body, dict) else {}
     tx_id = tx_data.get("transactionId")
     if tx_code != 201 or not tx_id:
         steps.append(step_result("checkout", False, {"http": tx_code, "body": tx_body}))
         return False, {"command": "flow-customer", "ok": False, "steps": steps}
-    steps.append(step_result("checkout", True, {"transactionId": tx_id, "orderId": tx_data.get("orderId")}))
+    steps.append(step_result("checkout", True, {"transactionId": tx_id, "orderId": tx_data.get("orderId"), "deliveryMethod": tx_data.get("deliveryMethod")}))
 
     det_code, det_body = request_json(
         "GET",
@@ -248,6 +292,77 @@ def cmd_flow_customer(
             },
         )
     )
+    if not total_ok:
+        return False, {"command": "flow-customer", "ok": False, "steps": steps}
+
+    if channel_code or proof_file:
+        payment_data = wait_for_payment_window(urls, headers, str(tx_id))
+        payment_id = payment_data["paymentId"]
+        effective_channel = channel_code or ("DANA" if proof_file else "QRIS_MAIN")
+
+        m_code, m_body = request_json(
+            "POST",
+            f"{urls['payment']}/tokyo/gropup/payment/{payment_id}/method",
+            headers=headers,
+            json_body={"channelCode": effective_channel},
+        )
+        if m_code != 200:
+            steps.append(step_result("select_payment_method", False, {"http": m_code, "body": m_body}))
+            return False, {"command": "flow-customer", "ok": False, "steps": steps}
+        steps.append(step_result("select_payment_method", True, {"paymentId": payment_id, "channelCode": effective_channel}))
+
+        if proof_bytes is not None and proof_mime and proof_filename:
+            up_code, up_body = request_json(
+                "POST",
+                f"{urls['payment']}/tokyo/gropup/payment/{payment_id}/proof",
+                headers=headers,
+                files={"file": (proof_filename, proof_bytes, proof_mime)},
+            )
+            up_data = up_body.get("data", {}) if isinstance(up_body, dict) else {}
+            up_ok = up_code == 200 and bool(up_data.get("proofImageUrl"))
+            steps.append(
+                step_result(
+                    "upload_transfer_proof",
+                    up_ok,
+                    {
+                        "http": up_code,
+                        "sizeBytes": len(proof_bytes),
+                        "mime": proof_mime,
+                        "proofImageUrl": up_data.get("proofImageUrl"),
+                        "body": None if up_ok else up_body,
+                    },
+                )
+            )
+            if not up_ok:
+                return False, {"command": "flow-customer", "ok": False, "steps": steps}
+
+            dl_resp = requests.get(
+                assert_local_url(f"{urls['payment']}{up_data['proofImageUrl']}"),
+                headers=headers,
+                timeout=TIMEOUT_SEC,
+            )
+            dl_ok = dl_resp.status_code == 200 and dl_resp.content == proof_bytes
+            steps.append(step_result("verify_proof_download", dl_ok, {"http": dl_resp.status_code, "bytes": len(dl_resp.content)}))
+            if not dl_ok:
+                return False, {"command": "flow-customer", "ok": False, "steps": steps}
+
+        c_code, c_body = request_json(
+            "POST",
+            f"{urls['payment']}/tokyo/gropup/payment/{payment_id}/confirm",
+            headers=headers,
+            json_body={"payerName": "Agent Customer", "note": "CLI E2E payment"},
+        )
+        c_data = c_body.get("data", {}) if isinstance(c_body, dict) else {}
+        c_ok = c_code == 200 and c_data.get("status") == "WAITING_CONFIRMATION"
+        steps.append(
+            step_result(
+                "confirm_payment",
+                c_ok,
+                {"http": c_code, "paymentId": payment_id, "paymentStatus": c_data.get("status"), "body": None if c_ok else c_body},
+            )
+        )
+        return c_ok, {"command": "flow-customer", "ok": c_ok, "steps": steps}
+
     return total_ok, {"command": "flow-customer", "ok": total_ok, "steps": steps}
 
 
@@ -451,6 +566,9 @@ def build_parser() -> argparse.ArgumentParser:
     fc = sub.add_parser("flow-customer", help="Run Customer E2E flow")
     fc.add_argument("--product-id", default=None, help="Optional product UUID (defaults to first available)")
     fc.add_argument("--qty", type=int, default=1, help="Quantity to order (default: 1)")
+    fc.add_argument("--delivery-method", default="PICKUP", choices=["PICKUP", "LOCAL_DELIVERY", "OUTSIDE_DELIVERY"], help="Delivery method (default: PICKUP)")
+    fc.add_argument("--channel", default=None, help="Optional payment channel code (e.g. BNI, SEABANK, DANA, OVO, QRIS_MAIN, COD, TOKYO_POINT)")
+    fc.add_argument("--proof-file", default=None, help="Optional transfer proof screenshot file path (JPEG/PNG/WebP <= 2MB)")
 
     fa = sub.add_parser("flow-admin", help="Run Admin E2E flow")
     fa.add_argument("--order-id", default=None, help="Optional existing transaction UUID to approve")
@@ -467,7 +585,14 @@ def main() -> int:
         if args.command == "health":
             ok, payload = cmd_health(urls)
         elif args.command == "flow-customer":
-            ok, payload = cmd_flow_customer(urls, args.product_id, args.qty)
+            ok, payload = cmd_flow_customer(
+                urls,
+                args.product_id,
+                args.qty,
+                delivery_method=args.delivery_method,
+                channel_code=args.channel,
+                proof_file=args.proof_file,
+            )
         elif args.command == "flow-admin":
             ok, payload = cmd_flow_admin(urls, args.order_id)
         elif args.command == "check-rbac":

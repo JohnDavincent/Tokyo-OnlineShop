@@ -1,5 +1,6 @@
 package com.tokyo.onlineshop.paymentservices.dto;
 
+import com.tokyo.common.enums.DeliveryMethod;
 import com.tokyo.onlineshop.paymentservices.enums.PaymentMethod;
 import com.tokyo.onlineshop.paymentservices.enums.PaymentStatus;
 import lombok.Builder;
@@ -18,6 +19,9 @@ public class AdminPaymentListDto {
     private BigDecimal amount;
     private PaymentStatus status;
     private PaymentMethod method;
+    private DeliveryMethod deliveryMethod;
+    private String proofImageUrl;
+    private LocalDateTime proofUploadedAt;
     private String channelLabel;
     private String payerName;
     private String payerNote;

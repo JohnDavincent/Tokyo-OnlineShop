@@ -24,6 +24,9 @@ public class PaymentProperties {
     /** How often the expiry sweep runs, in milliseconds. */
     private long expiryScanMs = 60_000;
 
+    private String proofUploadDir = "./uploads/payment-proofs";
+    private long proofMaxSizeBytes = 2_097_152L;
+
     private List<Channel> channels = new ArrayList<>();
 
     @Data
@@ -31,7 +34,7 @@ public class PaymentProperties {
         /** Stable identifier the frontend sends back when picking a channel. */
         private String code;
         private PaymentMethod method;
-        /** Human label, e.g. "QRIS" or "Bank BCA". */
+        /** Human label, e.g. "QRIS" or "SeaBank". */
         private String label;
         /** Account number for transfers; null for QRIS. */
         private String accountNumber;

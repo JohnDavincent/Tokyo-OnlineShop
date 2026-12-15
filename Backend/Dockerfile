@@ -11,6 +11,7 @@ ARG SERVICE=user-services
 WORKDIR /app
 RUN useradd --system --uid 10001 --create-home appuser \
     && mkdir -p /app/uploads \
+    && if [ "$SERVICE" = payment-services ]; then mkdir -p /app/uploads/payment-proofs; fi \
     && chown -R appuser:appuser /app
 COPY --from=build --chown=appuser:appuser /workspace/${SERVICE}/target/${SERVICE}-0.0.1-SNAPSHOT.jar /app/app.jar
 ENV SERVER_PORT=8080

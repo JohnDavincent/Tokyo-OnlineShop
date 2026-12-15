@@ -1,5 +1,6 @@
 package com.tokyo.common.event;
 
+import com.tokyo.common.enums.DeliveryMethod;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -13,6 +14,12 @@ public record TransactionCreatedEvent(
         String orderId,
         UUID userId,
         BigDecimal grandTotal,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        DeliveryMethod deliveryMethod,
+        String paymentChannelCode
 ) {
+    public TransactionCreatedEvent(UUID transactionId, String orderId, UUID userId,
+                                   BigDecimal grandTotal, LocalDateTime createdAt) {
+        this(transactionId, orderId, userId, grandTotal, createdAt, null, null);
+    }
 }

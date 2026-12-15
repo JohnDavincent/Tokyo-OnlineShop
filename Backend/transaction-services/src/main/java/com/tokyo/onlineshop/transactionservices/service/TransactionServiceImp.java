@@ -2,6 +2,7 @@ package com.tokyo.onlineshop.transactionservices.service;
 
 import com.tokyo.common.dto.BaseResponse;
 import com.tokyo.common.dto.PagingResponse;
+import com.tokyo.common.enums.DeliveryMethod;
 import com.tokyo.common.event.PaymentCompletedEvent;
 import com.tokyo.common.event.TransactionCreatedEvent;
 import com.tokyo.common.exception.BadRequestException;
@@ -10,12 +11,13 @@ import com.tokyo.common.exception.NotFoundException;
 import com.tokyo.onlineshop.transactionservices.client.CartClient;
 import com.tokyo.onlineshop.transactionservices.client.ProductClient;
 import com.tokyo.onlineshop.transactionservices.dto.AddTransactionAddressResponseDto;
-import com.tokyo.onlineshop.transactionservices.dto.IncrementSoldRequest;
 import com.tokyo.onlineshop.transactionservices.dto.AddTransactionDetailResponseDto;
+import com.tokyo.onlineshop.transactionservices.dto.AddTransactionRequest;
 import com.tokyo.onlineshop.transactionservices.dto.AddTransactionResponseDto;
 import com.tokyo.onlineshop.transactionservices.dto.GetTransactionDetailResponseDto;
-import com.tokyo.onlineshop.transactionservices.dto.TransactionAddressResponseDto;
 import com.tokyo.onlineshop.transactionservices.dto.GetTransactionListDto;
+import com.tokyo.onlineshop.transactionservices.dto.IncrementSoldRequest;
+import com.tokyo.onlineshop.transactionservices.dto.TransactionAddressResponseDto;
 import com.tokyo.onlineshop.transactionservices.entity.Transaction;
 import com.tokyo.onlineshop.transactionservices.entity.TransactionAddress;
 import com.tokyo.onlineshop.transactionservices.enums.TransactionStatus;
@@ -57,7 +59,15 @@ public class TransactionServiceImp implements TransactionService{
 
     @Transactional
     @Override
-    public BaseResponse createTransaction(UUID addressId) {
+    public BaseResponse createTransaction(AddTransactionRequest request) {
+        DeliveryMethod deliveryMethod = request == null || request.getDeliveryMethod() == null
+                ? DeliveryMethod.PICKUP : request.getDeliveryMethod();
+        UUID addressId = request == null ? null : request.getAddressId();
+        String paymentChannelCode = request == null ? null : request.getPaymentChannelCode();
+        if (paymentChannelCode != null && paymentChannelCode.length() > 50) {
+            throw new BadRequestException("Payment channel code is too long");
+        }
+
         String userId = SecurityContextHolder.getContext().getAuthentication().getName();
         LocalDate date = LocalDate.now();
         Integer lastNumberDailyOrder = repository.findLastDailyTransaction();
@@ -68,13 +78,16 @@ public class TransactionServiceImp implements TransactionService{
                 .orderId(createOrderId(date,nextNumber))
                 .userId(UUID.fromString(userId))
                 .dailyTransactionNumber(nextNumber)
+                .deliveryMethod(deliveryMethod)
+                .paymentChannelCode(paymentChannelCode)
                 .status(TransactionStatus.WAITING_PAYMENT)
                 .build();
 
         repository.save(transaction);
 
         List<AddTransactionDetailResponseDto> transactionDetailList = transactionDetailService.addTransactionDetail(transaction.getId());
-        AddTransactionAddressResponseDto address = transactionAddressService.getUserAddress(transaction.getId(), addressId);
+        AddTransactionAddressResponseDto address = transactionAddressService.getUserAddress(
+                transaction.getId(), addressId, deliveryMethod.isRequiresAddress());
         Transaction savedTransaction = repository.findById(transaction.getId())
                 .orElseThrow(() -> new NotFoundException("Transaction not found"));
 
@@ -82,6 +95,8 @@ public class TransactionServiceImp implements TransactionService{
                 .transactionId(savedTransaction.getId())
                 .orderId(savedTransaction.getOrderId())
                 .status(savedTransaction.getStatus())
+                .deliveryMethod(savedTransaction.getDeliveryMethod())
+                .paymentChannelCode(savedTransaction.getPaymentChannelCode())
                 .GrandTotal(savedTransaction.getGrandTotal())
                 .userAddress(address)
                 .transactionDetail(transactionDetailList)
@@ -96,7 +111,9 @@ public class TransactionServiceImp implements TransactionService{
                 savedTransaction.getOrderId(),
                 savedTransaction.getUserId(),
                 savedTransaction.getGrandTotal(),
-                LocalDateTime.now()
+                LocalDateTime.now(),
+                savedTransaction.getDeliveryMethod(),
+                savedTransaction.getPaymentChannelCode()
         ));
 
         return BaseResponse.builder()
@@ -170,6 +187,8 @@ public class TransactionServiceImp implements TransactionService{
                 .transactionId(transaction.getId())
                 .orderId(transaction.getOrderId())
                 .status(transaction.getStatus())
+                .deliveryMethod(transaction.getDeliveryMethod())
+                .paymentChannelCode(transaction.getPaymentChannelCode())
                 .grandTotal(transaction.getGrandTotal())
                 .address(addressDto)
                 .items(items)
@@ -207,6 +226,7 @@ public class TransactionServiceImp implements TransactionService{
                         .transactionId(t.getId())
                         .orderId(t.getOrderId())
                         .status(t.getStatus())
+                        .deliveryMethod(t.getDeliveryMethod())
                         .grandTotal(t.getGrandTotal())
                         .build()
                 ).toList();
@@ -255,6 +275,7 @@ public class TransactionServiceImp implements TransactionService{
                             .transactionId(t.getId())
                             .orderId(t.getOrderId())
                             .status(t.getStatus())
+                            .deliveryMethod(t.getDeliveryMethod())
                             .grandTotal(t.getGrandTotal())
                             .customerName(customerName)
                             .customerPhone(customerPhone)
@@ -314,6 +335,8 @@ public class TransactionServiceImp implements TransactionService{
                 .transactionId(transaction.getId())
                 .orderId(transaction.getOrderId())
                 .status(transaction.getStatus())
+                .deliveryMethod(transaction.getDeliveryMethod())
+                .paymentChannelCode(transaction.getPaymentChannelCode())
                 .grandTotal(transaction.getGrandTotal())
                 .address(addressDto)
                 .items(items)

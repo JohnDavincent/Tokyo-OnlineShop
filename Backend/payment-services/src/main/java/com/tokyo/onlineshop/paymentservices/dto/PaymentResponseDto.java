@@ -1,5 +1,6 @@
 package com.tokyo.onlineshop.paymentservices.dto;
 
+import com.tokyo.common.enums.DeliveryMethod;
 import com.tokyo.onlineshop.paymentservices.enums.PaymentMethod;
 import com.tokyo.onlineshop.paymentservices.enums.PaymentStatus;
 import lombok.Builder;
@@ -19,6 +20,10 @@ public class PaymentResponseDto {
     private BigDecimal amount;
     private PaymentStatus status;
     private PaymentMethod method;
+    private DeliveryMethod deliveryMethod;
+    private String proofImageUrl;
+    private LocalDateTime proofUploadedAt;
+    private boolean requiresProof;
     private String channelCode;
     private LocalDateTime expiresAt;
     /** Seconds left on the payment window; 0 once it has lapsed. */

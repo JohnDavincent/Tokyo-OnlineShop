@@ -5,6 +5,7 @@ import com.tokyo.onlineshop.paymentservices.dto.RejectPaymentRequest;
 import com.tokyo.onlineshop.paymentservices.service.PaymentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -52,6 +53,12 @@ public class AdminPaymentController {
     public ResponseEntity<BaseResponse> getPaymentDetail(@PathVariable UUID paymentId) {
         BaseResponse response = paymentService.getAdminPaymentDetail(paymentId);
         return new ResponseEntity<>(response, response.code());
+    }
+
+    @GetMapping("/{paymentId}/proof")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Resource> getProof(@PathVariable UUID paymentId) {
+        return paymentService.getTransferProof(paymentId);
     }
 
     @GetMapping("/transaction/{transactionId}")

@@ -1,5 +1,6 @@
 package com.tokyo.onlineshop.paymentservices.entity;
 
+import com.tokyo.common.enums.DeliveryMethod;
 import com.tokyo.common.entity.BaseEntity;
 import com.tokyo.onlineshop.paymentservices.enums.PaymentMethod;
 import com.tokyo.onlineshop.paymentservices.enums.PaymentStatus;
@@ -56,6 +57,22 @@ public class Payment extends BaseEntity {
 
     @Column(name = "channel_account", length = 120)
     private String channelAccount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_method", length = 30)
+    private DeliveryMethod deliveryMethod;
+
+    @Column(name = "proof_image_path", length = 255)
+    private String proofImagePath;
+
+    @Column(name = "proof_content_type", length = 50)
+    private String proofContentType;
+
+    @Column(name = "proof_file_size")
+    private Long proofFileSize;
+
+    @Column(name = "proof_uploaded_at")
+    private LocalDateTime proofUploadedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)

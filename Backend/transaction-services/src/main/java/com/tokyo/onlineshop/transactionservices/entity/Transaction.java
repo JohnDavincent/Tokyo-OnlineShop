@@ -1,5 +1,6 @@
 package com.tokyo.onlineshop.transactionservices.entity;
 
+import com.tokyo.common.enums.DeliveryMethod;
 import com.tokyo.common.entity.BaseEntity;
 import com.tokyo.onlineshop.transactionservices.enums.TransactionStatus;
 import jakarta.persistence.*;
@@ -50,6 +51,13 @@ public class Transaction extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private TransactionStatus status;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_method", length = 30)
+    private DeliveryMethod deliveryMethod;
+
+    @Column(name = "payment_channel_code", length = 50)
+    private String paymentChannelCode;
 
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;

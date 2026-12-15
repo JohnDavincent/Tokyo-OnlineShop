@@ -1,13 +1,14 @@
 package com.tokyo.onlineshop.transactionservices.service;
 
 import com.tokyo.common.dto.BaseResponse;
+import com.tokyo.onlineshop.transactionservices.dto.AddTransactionRequest;
 import com.tokyo.common.event.PaymentCompletedEvent;
 
 import java.util.UUID;
 
 public interface TransactionService {
 
-    public BaseResponse createTransaction(UUID addressId);
+    public BaseResponse createTransaction(AddTransactionRequest request);
     public BaseResponse getTransactionList(int currentPage, int pageSize, String startDate, String endDate);
     public BaseResponse getTransactionDetail(UUID transactionId);
     public BaseResponse getAdminTransactionList(int currentPage, int pageSize, String startDate, String endDate, String status, String keyword);

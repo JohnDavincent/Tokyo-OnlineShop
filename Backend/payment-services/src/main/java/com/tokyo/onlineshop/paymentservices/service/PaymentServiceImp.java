@@ -26,15 +26,21 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -45,6 +51,7 @@ public class PaymentServiceImp implements PaymentService {
     private final PaymentRepository repository;
     private final PaymentProperties properties;
     private final ApplicationEventPublisher eventPublisher;
+    private final PaymentProofStorageService proofStorage;
 
     /* ------------------------------------------------------------------
      * Inbound: a checkout happened
@@ -64,10 +71,12 @@ public class PaymentServiceImp implements PaymentService {
                 .orderId(event.orderId())
                 .userId(event.userId())
                 .amount(event.grandTotal())
+                .deliveryMethod(event.deliveryMethod())
                 .status(PaymentStatus.WAITING_PAYMENT)
                 .expiresAt(LocalDateTime.now().plusMinutes(properties.getExpiryMinutes()))
                 .build();
 
+        findChannel(event.paymentChannelCode()).ifPresent(channel -> applyChannel(payment, channel));
         repository.save(payment);
         log.info("Opened payment window for order {} (expires {})", payment.getOrderId(), payment.getExpiresAt());
     }
@@ -84,7 +93,7 @@ public class PaymentServiceImp implements PaymentService {
     @Transactional
     @Override
     public BaseResponse getPaymentByTransaction(UUID transactionId) {
-        Payment payment = repository.findByTransactionId(transactionId)
+        Payment payment = repository.findByTransactionIdForUpdate(transactionId)
                 .orElseThrow(() -> new NotFoundException("No payment found for this transaction"));
 
         requireOwner(payment);
@@ -96,7 +105,7 @@ public class PaymentServiceImp implements PaymentService {
     @Transactional
     @Override
     public BaseResponse selectMethod(UUID paymentId, String channelCode) {
-        Payment payment = repository.findById(paymentId)
+        Payment payment = repository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new NotFoundException("Payment not found"));
 
         requireOwner(payment);
@@ -106,24 +115,55 @@ public class PaymentServiceImp implements PaymentService {
             throw new BadRequestException("This payment can no longer be changed");
         }
 
-        PaymentProperties.Channel channel = enabledChannels().stream()
-                .filter(c -> c.getCode().equalsIgnoreCase(channelCode))
-                .findFirst()
+        PaymentProperties.Channel channel = findChannel(channelCode)
                 .orElseThrow(() -> new BadRequestException("Unknown payment channel: " + channelCode));
 
-        payment.setMethod(channel.getMethod());
-        payment.setChannelCode(channel.getCode());
-        payment.setChannelLabel(channel.getLabel());
-        payment.setChannelAccount(channel.getAccountNumber());
+        applyChannel(payment, channel);
         repository.save(payment);
 
         return ok(toResponse(payment), "Payment method selected");
     }
 
+    @Transactional(noRollbackFor = BadRequestException.class)
+    @Override
+    public BaseResponse uploadTransferProof(UUID paymentId, MultipartFile file) {
+        Payment payment = repository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new NotFoundException("Payment not found"));
+
+        requireOwner(payment, false);
+        lapseIfOverdue(payment);
+        if (payment.getStatus() != PaymentStatus.WAITING_PAYMENT) {
+            throw new BadRequestException("This payment can no longer be changed");
+        }
+
+        PaymentProofStorageService.StoredProof proof = proofStorage.store(
+                paymentId, file, payment.getProofImagePath());
+        payment.setProofImagePath(proof.filename());
+        payment.setProofContentType(proof.contentType());
+        payment.setProofFileSize(proof.size());
+        payment.setProofUploadedAt(LocalDateTime.now());
+        repository.save(payment);
+        return ok(toResponse(payment), "Transfer proof photo uploaded");
+    }
+
+    @Transactional
+    @Override
+    public ResponseEntity<Resource> getTransferProof(UUID paymentId) {
+        Payment payment = repository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new NotFoundException("Payment not found"));
+        requireOwner(payment);
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(payment.getProofContentType() == null
+                        ? MediaType.APPLICATION_OCTET_STREAM_VALUE : payment.getProofContentType()))
+                .body(proofStorage.load(payment.getProofImagePath()));
+    }
+
     @Transactional
     @Override
     public BaseResponse confirmPayment(UUID paymentId, ConfirmPaymentRequest request) {
-        Payment payment = repository.findById(paymentId)
+        Payment payment = repository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new NotFoundException("Payment not found"));
 
         requireOwner(payment);
@@ -137,6 +177,10 @@ public class PaymentServiceImp implements PaymentService {
         }
         if (payment.getMethod() == null) {
             throw new BadRequestException("Choose a payment method first");
+        }
+
+        if (payment.getMethod().requiresTransferProof() && payment.getProofImagePath() == null) {
+            throw new BadRequestException("Upload transfer proof photo before confirming payment");
         }
 
         payment.setStatus(PaymentStatus.WAITING_CONFIRMATION);
@@ -307,6 +351,10 @@ public class PaymentServiceImp implements PaymentService {
     }
 
     private void requireOwner(Payment payment) {
+        requireOwner(payment, true);
+    }
+
+    private void requireOwner(Payment payment, boolean allowAdmin) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || authentication.getName() == null) {
             throw new ForbiddenException("Please login first");
@@ -314,7 +362,7 @@ public class PaymentServiceImp implements PaymentService {
 
         boolean isAdmin = authentication.getAuthorities().stream()
                 .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
-        if (isAdmin) {
+        if (allowAdmin && isAdmin) {
             return;
         }
 
@@ -334,10 +382,24 @@ public class PaymentServiceImp implements PaymentService {
                 .toList();
     }
 
+    private Optional<PaymentProperties.Channel> findChannel(String code) {
+        return enabledChannels().stream()
+                .filter(channel -> channel.getCode().equalsIgnoreCase(code))
+                .findFirst();
+    }
+
+    private void applyChannel(Payment payment, PaymentProperties.Channel channel) {
+        payment.setMethod(channel.getMethod());
+        payment.setChannelCode(channel.getCode());
+        payment.setChannelLabel(channel.getLabel());
+        payment.setChannelAccount(channel.getAccountNumber());
+    }
+
     private PaymentChannelDto toChannelDto(PaymentProperties.Channel channel) {
         return PaymentChannelDto.builder()
                 .code(channel.getCode())
                 .method(channel.getMethod())
+                .requiresProof(channel.getMethod().requiresTransferProof())
                 .label(channel.getLabel())
                 .accountNumber(channel.getAccountNumber())
                 .accountName(channel.getAccountName())
@@ -347,12 +409,9 @@ public class PaymentServiceImp implements PaymentService {
     }
 
     private PaymentResponseDto toResponse(Payment payment) {
-        PaymentChannelDto selected = payment.getChannelCode() == null ? null :
-                enabledChannels().stream()
-                        .filter(c -> c.getCode().equalsIgnoreCase(payment.getChannelCode()))
-                        .findFirst()
-                        .map(this::toChannelDto)
-                        .orElse(null);
+        PaymentChannelDto selected = findChannel(payment.getChannelCode())
+                .map(this::toChannelDto)
+                .orElse(null);
 
         long secondsRemaining = payment.getStatus() == PaymentStatus.WAITING_PAYMENT
                 ? Math.max(0, Duration.between(LocalDateTime.now(), payment.getExpiresAt()).getSeconds())
@@ -366,6 +425,11 @@ public class PaymentServiceImp implements PaymentService {
                 .status(payment.getStatus())
                 .method(payment.getMethod())
                 .channelCode(payment.getChannelCode())
+                .requiresProof(payment.getMethod() != null && payment.getMethod().requiresTransferProof())
+                .deliveryMethod(payment.getDeliveryMethod())
+                .proofImageUrl(payment.getProofImagePath() == null ? null
+                        : "/tokyo/gropup/payment/" + payment.getId() + "/proof")
+                .proofUploadedAt(payment.getProofUploadedAt())
                 .expiresAt(payment.getExpiresAt())
                 .secondsRemaining(secondsRemaining)
                 .submittedAt(payment.getSubmittedAt())
@@ -387,6 +451,10 @@ public class PaymentServiceImp implements PaymentService {
                 .status(payment.getStatus())
                 .method(payment.getMethod())
                 .channelLabel(payment.getChannelLabel())
+                .deliveryMethod(payment.getDeliveryMethod())
+                .proofImageUrl(payment.getProofImagePath() == null ? null
+                        : "/tokyo/gropup/ad-min/payment/" + payment.getId() + "/proof")
+                .proofUploadedAt(payment.getProofUploadedAt())
                 .payerName(payment.getPayerName())
                 .payerNote(payment.getPayerNote())
                 .submittedAt(payment.getSubmittedAt())

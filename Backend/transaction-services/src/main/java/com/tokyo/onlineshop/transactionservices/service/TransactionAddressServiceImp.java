@@ -12,14 +12,11 @@ import com.tokyo.onlineshop.transactionservices.repository.TransactionRepository
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -32,52 +29,37 @@ public class TransactionAddressServiceImp implements TransactionAddressService{
     private final TransactionRepository transactionRepository;
 
     @Override
-    public AddTransactionAddressResponseDto getUserAddress(UUID transactionId, UUID addressId) {
+    public AddTransactionAddressResponseDto getUserAddress(UUID transactionId, UUID addressId, boolean requiresAddress) {
         List<GetUserAddressDto> listUserAddress = userClient.userAddressList(getAuthorizationHeader());
         log.info("Fetched {} user addresses from user-service for transaction {}", listUserAddress == null ? 0 : listUserAddress.size(), transactionId);
-        if(listUserAddress == null || listUserAddress.isEmpty()){
-            throw new NotFoundException("user Address not found");
-        }
-        Optional<TransactionAddress> selectedAddress;
+        GetUserAddressDto selected = (listUserAddress == null ? List.<GetUserAddressDto>of() : listUserAddress)
+                .stream()
+                .filter(address -> addressId == null
+                        ? Boolean.TRUE.equals(address.getIsDefaultShipping())
+                        : addressId.equals(address.getAddressId()))
+                .findFirst()
+                .orElse(null);
 
-        if(addressId == null){
-            selectedAddress  = listUserAddress.stream()
-                    .filter(address -> Objects.equals(address.getIsDefaultShipping(), true))
-                    .map(transactionAddress -> TransactionAddress.builder()
-                            .recipientName(transactionAddress.getRecipientName())
-                            .recipientPhone(transactionAddress.getRecipientPhoneNumber())
-                            .addressLine(transactionAddress.getAddress())
-                            .city(transactionAddress.getCity())
-                            .addressLabel(transactionAddress.getLabel())
-                            .deliveryNotes(transactionAddress.getNotes())
-                            .province(transactionAddress.getProvince())
-                            .isDefaultAddress(Objects.equals(transactionAddress.getIsDefaultShipping(), true))
-                            .build()
-                    ).findFirst();
-        } else {
-
-            selectedAddress = listUserAddress.stream()
-                    .filter(defaultAddress -> defaultAddress.getAddressId().equals(addressId))
-                    .map(transactionAddress -> TransactionAddress.builder()
-                            .recipientName(transactionAddress.getRecipientName())
-                            .recipientPhone(transactionAddress.getRecipientPhoneNumber())
-                            .addressLine(transactionAddress.getAddress())
-                            .city(transactionAddress.getCity())
-                            .addressLabel(transactionAddress.getLabel())
-                            .postalCode(transactionAddress.getPostalCode())
-                            .deliveryNotes(transactionAddress.getNotes())
-                            .province(transactionAddress.getProvince())
-                            .isDefaultAddress(Objects.equals(transactionAddress.getIsDefaultShipping(), true))
-                            .build()
-                    ).findFirst();
+        if (selected == null) {
+            if (requiresAddress) {
+                throw new NotFoundException("Address is not found");
+            }
+            return null;
         }
 
-        if(selectedAddress.isEmpty()){
-            throw new NotFoundException("Address is not found");
-        }
-
-        Transaction transaction = transactionRepository.findById(transactionId).orElseThrow(() -> new NotFoundException("No transaction found for id " + transactionId));
-        TransactionAddress userAddress = selectedAddress.get();
+        TransactionAddress userAddress = TransactionAddress.builder()
+                .recipientName(selected.getRecipientName())
+                .recipientPhone(selected.getRecipientPhoneNumber())
+                .addressLine(selected.getAddress())
+                .city(selected.getCity())
+                .addressLabel(selected.getLabel())
+                .postalCode(selected.getPostalCode())
+                .deliveryNotes(selected.getNotes())
+                .province(selected.getProvince())
+                .isDefaultAddress(Boolean.TRUE.equals(selected.getIsDefaultShipping()))
+                .build();
+        Transaction transaction = transactionRepository.findById(transactionId)
+                .orElseThrow(() -> new NotFoundException("No transaction found for id " + transactionId));
         transaction.setDeliveryAddress(userAddress);
         transactionRepository.save(transaction);
 

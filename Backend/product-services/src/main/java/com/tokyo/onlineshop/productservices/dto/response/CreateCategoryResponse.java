@@ -16,6 +16,7 @@ import java.util.UUID;
 
 public class CreateCategoryResponse {
     private UUID id;
+    private String name;
     private String slug;
     private UUID ParentCategory;
     private ProductionStatus status;

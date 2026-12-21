@@ -1,0 +1,35 @@
+# Load after docker-compose.yml when using a Supabase database.
+x-supabase-environment: &supabase-environment
+  SPRING_DATASOURCE_URL: ${SUPABASE_JDBC_URL:?Set SUPABASE_JDBC_URL in infra/.env.supabase}
+  SPRING_DATASOURCE_USERNAME: ${SUPABASE_DB_USER:?Set SUPABASE_DB_USER in infra/.env.supabase}
+  SPRING_DATASOURCE_PASSWORD: ${SUPABASE_DB_PASSWORD:?Set SUPABASE_DB_PASSWORD in infra/.env.supabase}
+  SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: 0
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: 3
+  SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+  SPRING_SQL_INIT_MODE: never
+
+x-supabase-volumes: &supabase-volumes
+  - ./supabase-ca.pem:/run/tokyo-db/supabase-ca.pem:ro
+
+services:
+  user-services:
+    environment:
+      <<: *supabase-environment
+      SPRING_PROFILES_ACTIVE: default
+    volumes: *supabase-volumes
+
+  product-services:
+    environment: *supabase-environment
+    volumes: *supabase-volumes
+
+  cart-services:
+    environment: *supabase-environment
+    volumes: *supabase-volumes
+
+  transaction-services:
+    environment: *supabase-environment
+    volumes: *supabase-volumes
+
+  payment-services:
+    environment: *supabase-environment
+    volumes: *supabase-volumes

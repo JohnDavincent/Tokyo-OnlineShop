@@ -73,19 +73,49 @@ public class CategoryServiceImp implements CategoryService{
         }
         categoryRepository.save(createCategory);
 
-        CreateCategoryResponse data = CreateCategoryResponse.builder()
-                .id(createCategory.getId())
-                .status(createCategory.getStatus())
-                .ParentCategory(request.getParent_id())
-                .slug(createCategory.getSlug())
-                .imageUrl(createCategory.getImageurl())
-                .build();
-
         return BaseResponse.builder()
                 .status(HttpStatus.CREATED.value())
                 .code(HttpStatus.CREATED)
                 .message("Category created successfully")
-                .data(data)
+                .data(toResponse(createCategory))
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public BaseResponse updateCategory(UUID id, String name) {
+        if (name == null || name.isBlank() || name.strip().length() > 255) {
+            throw new BadRequestException("Category name must contain 1 to 255 characters");
+        }
+        String newName = name.strip();
+        Category category = categoryRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Category not found"));
+        if (!newName.equals(category.getName())) {
+            String slug = newName.toLowerCase(Locale.ROOT);
+            if (categoryRepository.existsByNameAndIdNot(newName, id)
+                    || categoryRepository.existsBySlugAndIdNot(slug, id)) {
+                throw new ConflictException("Category already exists");
+            }
+            category.setName(newName);
+            category.setSlug(slug);
+        }
+
+        return BaseResponse.builder()
+                .status(HttpStatus.OK.value())
+                .code(HttpStatus.OK)
+                .message("Category updated successfully")
+                .data(toResponse(category))
+                .build();
+    }
+
+    private CreateCategoryResponse toResponse(Category category) {
+        return CreateCategoryResponse.builder()
+                .id(category.getId())
+                .name(category.getName())
+                .status(category.getStatus())
+                .ParentCategory(category.getParentId())
+                .slug(category.getSlug())
+                .imageUrl(category.getImageurl())
                 .build();
     }
 

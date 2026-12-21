@@ -77,6 +77,22 @@ public class AdminController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    @Operation(summary = "Update category name")
+    @PutMapping("/category/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<BaseResponse> updateCategory(
+            @PathVariable UUID id, @RequestBody RenameCatalogRequest request) {
+        return ResponseEntity.ok(categoryService.updateCategory(id, request.name()));
+    }
+
+    @Operation(summary = "Update brand name")
+    @PutMapping("/brand/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<BaseResponse> updateBrand(
+            @PathVariable UUID id, @RequestBody RenameCatalogRequest request) {
+        return ResponseEntity.ok(brandService.updateBrand(id, request.name()));
+    }
+
     @Operation(
             summary = "Create product",
             description = "### Section: Admin - Product Management\n" +

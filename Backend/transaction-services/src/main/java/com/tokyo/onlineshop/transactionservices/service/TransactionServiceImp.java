@@ -14,6 +14,7 @@ import com.tokyo.onlineshop.transactionservices.dto.AddTransactionAddressRespons
 import com.tokyo.onlineshop.transactionservices.dto.AddTransactionDetailResponseDto;
 import com.tokyo.onlineshop.transactionservices.dto.AddTransactionRequest;
 import com.tokyo.onlineshop.transactionservices.dto.AddTransactionResponseDto;
+import com.tokyo.onlineshop.transactionservices.dto.CartDetailDto;
 import com.tokyo.onlineshop.transactionservices.dto.GetTransactionDetailResponseDto;
 import com.tokyo.onlineshop.transactionservices.dto.GetTransactionListDto;
 import com.tokyo.onlineshop.transactionservices.dto.IncrementSoldRequest;
@@ -42,7 +43,10 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -68,7 +72,15 @@ public class TransactionServiceImp implements TransactionService{
             throw new BadRequestException("Payment channel code is too long");
         }
 
-        String userId = SecurityContextHolder.getContext().getAuthentication().getName();
+        UUID userId = UUID.fromString(SecurityContextHolder.getContext().getAuthentication().getName());
+        List<CartDetailDto> checkoutItems = checkoutItems(request == null ? null : request.getCartItems());
+        for (CartDetailDto item : checkoutItems) {
+            if (repository.consumeCartItem(userId, item.getCartDetailId(), item.getProductId(),
+                    item.getProductUnitId(), item.getQuantity(), item.getPrice()) != 1) {
+                throw new BadRequestException("Keranjang berubah. Periksa kembali barang pilihan Anda.");
+            }
+        }
+        repository.lockOrderNumber();
         LocalDate date = LocalDate.now();
         Integer lastNumberDailyOrder = repository.findLastDailyTransaction();
         int nextNumber = lastNumberDailyOrder == null ? 1 : lastNumberDailyOrder + 1;
@@ -76,7 +88,7 @@ public class TransactionServiceImp implements TransactionService{
 
         Transaction transaction = Transaction.builder()
                 .orderId(createOrderId(date,nextNumber))
-                .userId(UUID.fromString(userId))
+                .userId(userId)
                 .dailyTransactionNumber(nextNumber)
                 .deliveryMethod(deliveryMethod)
                 .paymentChannelCode(paymentChannelCode)
@@ -85,7 +97,7 @@ public class TransactionServiceImp implements TransactionService{
 
         repository.save(transaction);
 
-        List<AddTransactionDetailResponseDto> transactionDetailList = transactionDetailService.addTransactionDetail(transaction.getId());
+        List<AddTransactionDetailResponseDto> transactionDetailList = transactionDetailService.addTransactionDetail(transaction, checkoutItems);
         AddTransactionAddressResponseDto address = transactionAddressService.getUserAddress(
                 transaction.getId(), addressId, deliveryMethod.isRequiresAddress());
         Transaction savedTransaction = repository.findById(transaction.getId())
@@ -101,8 +113,6 @@ public class TransactionServiceImp implements TransactionService{
                 .userAddress(address)
                 .transactionDetail(transactionDetailList)
                 .build();
-
-        client.deleteUserCart(getAuthorizationHeader());
 
         // Handed to Kafka only after this transaction commits; payment-services
         // picks it up and opens the payment window.
@@ -124,7 +134,36 @@ public class TransactionServiceImp implements TransactionService{
                 .build();
     }
 
-
+    private List<CartDetailDto> checkoutItems(List<AddTransactionRequest.CartItem> selection) {
+        Map<UUID, AddTransactionRequest.CartItem> requested = new HashMap<>();
+        if (selection != null) {
+            for (AddTransactionRequest.CartItem item : selection) {
+                if (item == null || item.cartDetailId() == null || item.quantity() == null || item.price() == null
+                        || requested.putIfAbsent(item.cartDetailId(), item) != null) {
+                    throw new BadRequestException("Pilihan barang tidak valid.");
+                }
+            }
+        }
+        List<CartDetailDto> items = client.getCartDetail(getAuthorizationHeader()).stream()
+                .filter(item -> selection == null || requested.containsKey(item.getCartDetailId()))
+                .sorted(Comparator.comparing(CartDetailDto::getCartDetailId))
+                .toList();
+        if (items.isEmpty() || (selection != null && requested.size() != items.size())) {
+            throw new BadRequestException("Periksa kembali barang pilihan di keranjang.");
+        }
+        for (CartDetailDto item : items) {
+            if (item.getQuantity() == null || item.getQuantity() < 1 || item.getPrice() == null
+                    || item.getProductName() == null || item.getProductUnit() == null) {
+                throw new BadRequestException("Periksa kembali barang pilihan di keranjang.");
+            }
+            AddTransactionRequest.CartItem expected = requested.get(item.getCartDetailId());
+            if (expected != null && (!expected.quantity().equals(item.getQuantity())
+                    || expected.price().compareTo(item.getPrice()) != 0)) {
+                throw new BadRequestException("Harga atau jumlah berubah. Periksa kembali ringkasan pesanan.");
+            }
+        }
+        return items;
+    }
 
     private String createOrderId(LocalDate date, int number){
         String prefix = "TOKGO";

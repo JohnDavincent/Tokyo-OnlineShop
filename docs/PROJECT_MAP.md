@@ -38,8 +38,9 @@ Tokyo GO is an online retail/grocery platform supporting **multi-unit product pr
    - Remove item: `DELETE /tokyo/gropup/cart/{cartDetailId}`.
 
 4. **Checkout, Stock & Manual Payment Flow**
-   - **Checkout:** Customer submits `POST /tokyo/gropup/transaction` with optional `addressId`, `deliveryMethod`, and `paymentChannelCode`. `PICKUP` is the default and snapshots the requested or default address when available. `LOCAL_DELIVERY` and `OUTSIDE_DELIVERY` require a valid saved address. `grandTotal` equals the item subtotal.
-     - `transaction-services` generates `orderId` (`TOKGO-yyyyMMdd-00001`), fetches cart items via `CartClient.getCartDetail`, snapshots shipping address via `UserClient.userAddressList`, clears cart via `CartClient.deleteUserCart`, commits `Transaction` (`WAITING_PAYMENT`), and publishes `TransactionCreatedEvent` to Kafka `tokyo.transaction.created` (`AFTER_COMMIT`).
+   - **Checkout:** Customer submits `POST /tokyo/gropup/transaction` with optional `addressId`, `deliveryMethod`, `paymentChannelCode`, and `cartItems: [{ cartDetailId, quantity, price }]`. An omitted `cartItems` checks out the whole cart. A provided list contains the cart rows, quantities, and unit prices reviewed by the customer. `PICKUP` is the default and `LOCAL_DELIVERY` and `OUTSIDE_DELIVERY` require a valid saved address.
+     - `transaction-services` reads the customer's current cart via `CartClient.getCartDetail`, verifies the reviewed rows, and computes the total from their stored unit prices and quantities. When saving the order, it deletes only the purchased rows in the same PostgreSQL transaction across `cart_service` and `transaction_service`. It generates an `orderId`, records the delivery address when available, and publishes `TransactionCreatedEvent` to Kafka `tokyo.transaction.created` after commit.
+     - Android uses `/cart` to select cart rows and `/checkout` to choose delivery and review the selected items, address, and total before creating an order.
    - **Stock Behavior (Current State):** **No stock reservation or deduction occurs at checkout**, and **no stock restoration occurs on cancel/expiry**. Instead, `Product.totalSold` is incremented via `ProductClient.incrementTotalSold` *after* admin approves payment.
    - **Payment Window (No External Gateway / No Webhooks):**
      - `payment-services` consumes `tokyo.transaction.created` and idempotently opens a `Payment` (`WAITING_PAYMENT`, 30-min `expiresAt`).
@@ -98,7 +99,7 @@ All services share a single PostgreSQL database (`tokyo_db` locally via Docker; 
 | `product-services` | `5001` | `product_service` | `products` (`Product`), `product_units` (`ProductUnit`), `product_images` (`ProductImage`), `product_flash_sale` (`ProductFlashSale`), `categories` (`Category`), `brands` (`Brand`), `supplier` (`Supplier`, unused) — `Backend/product-services/.../entity/` | Eureka dep in POM (not enabled in YAML/main), Scheduler (`ProductStatusScheduler`) |
 | `cart-services` | `5002` | `cart_service` | `carts` (`Cart`), `cart_details` (`CartDetail`) — `Backend/cart-services/.../entity/` | Eureka Client, OpenFeign |
 | `transaction-services` | `5004` | `transaction_service` | `transactions` (`Transaction` + embedded `TransactionAddress`), `transaction_detail` (`TransactionDetail`) — `Backend/transaction-services/.../entity/` | Eureka Client, OpenFeign, Kafka Producer & Consumer |
-| `payment-services` | `5101` | `payment_service` | `payments` (`Payment`, unique index on `transaction_id`) — `Backend/payment-services/.../entity/`. Channels in YAML (`PaymentProperties`). | Eureka Client, Kafka Producer & Consumer, Scheduler (`PaymentExpiryScheduler`) |
+| `payment-services` | `5101` | `payment_service` | `payments` (`Payment`, unique index on `transaction_id`) — `Backend/payment-services/.../entity/`. Schema ensured on startup via `resources/schema.sql`. Channels in YAML (`PaymentProperties`). | Eureka Client, Kafka Producer & Consumer, Scheduler (`PaymentExpiryScheduler`) |
 
 ---
 
@@ -128,8 +129,10 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 | Controller | Method | Full URL | Path / Query Params | Request DTO | Response DTO | Auth / Role |
 |---|---|---|---|---|---|---|
 | `AdminController` | `POST` | `/tokyo/gropup/ad-min/category` | — | `CreateCategoryRequest { name, parent_id }` | `201 BaseResponse<CreateCategoryResponse>` | `ROLE_ADMIN` |
+| `AdminController` | `PUT` | `/tokyo/gropup/ad-min/category/{id}` | Path: `id` (category UUID) | `RenameCatalogRequest { name }` | `200 BaseResponse<CreateCategoryResponse>` | `ROLE_ADMIN` |
 | `AdminController` | `POST` | `/tokyo/gropup/ad-min/category/add-image/{id}` | Path: `id` | Multipart: `images` | `201 BaseResponse<CreateCategoryImageResponse>` | `ROLE_ADMIN` |
 | `AdminController` | `POST` | `/tokyo/gropup/ad-min/brand` | — | `CreateBrandRequest { name }` | `201 BaseResponse<CreateBrandResponse>` | `ROLE_ADMIN` |
+| `AdminController` | `PUT` | `/tokyo/gropup/ad-min/brand/{id}` | Path: `id` (brand UUID) | `RenameCatalogRequest { name }` | `200 BaseResponse<CreateBrandResponse>` | `ROLE_ADMIN` |
 | `AdminController` | `POST` | `/tokyo/gropup/ad-min/product` | — | Multipart: `metadata` (`CreateProductRequest`), `images` | `201 BaseResponse<CreateProductResponse>` | `ROLE_ADMIN` |
 | `AdminController` | `PUT` | `/tokyo/gropup/ad-min/product/{id}` | Path: `id` | Multipart: `metadata` (`CreateProductRequest`), `images` | `BaseResponse<CreateProductResponse>` | `ROLE_ADMIN` |
 | `AdminController` | `POST` | `/tokyo/gropup/ad-min/product/{id}/mark-new` | Path: `id` | — | `BaseResponse<Map>` | `ROLE_ADMIN` |
@@ -162,7 +165,7 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 #### D. `transaction-services` (`:5004`) — `Backend/transaction-services/src/main/java/com/tokyo/onlineshop/transactionservices/controller/`
 | Controller | Method | Full URL | Path / Query Params | Request DTO | Response DTO | Auth / Role |
 |---|---|---|---|---|---|---|
-| `TransactionController` | `POST` | `/tokyo/gropup/transaction` | — | `AddTransactionRequest? { addressId?, deliveryMethod?, paymentChannelCode? }` | `201 BaseResponse<AddTransactionResponseDto>` | Authenticated |
+| `TransactionController` | `POST` | `/tokyo/gropup/transaction` | — | `AddTransactionRequest? { addressId?, deliveryMethod?, paymentChannelCode?, cartItems?: [{ cartDetailId, quantity, price }] }` | `201 BaseResponse<AddTransactionResponseDto>` | Authenticated |
 | `TransactionController` | `GET` | `/tokyo/gropup/transaction/delivery-methods` | — | — | `BaseResponse<List<DeliveryMethodDto>>` | Authenticated |
 | `TransactionController` | `GET` | `/tokyo/gropup/transaction/list` | Query: `currentPage` (`1`), `pageSize` (`10`), `startDate?`, `endDate?` | — | `BaseResponse<PagingResponse<GetTransactionListDto>>` | Authenticated (own) |
 | `TransactionController` | `GET` | `/tokyo/gropup/transaction/{transactionId}` | Path: `transactionId` | — | `BaseResponse<GetTransactionDetailResponseDto>` | Authenticated + Owner |
@@ -293,8 +296,8 @@ Frontend/tokyogo-frontend/
 | `/register` | `app/register/page.tsx` | Public | Step 1: name/phone/PIN -> `requestOtp` -> `/verify`. |
 | `/verify` | `app/verify/page.tsx` | Public | Step 2: 6-digit OTP -> `verifyOtp` -> `registerUser` -> `/login?registered=true`. |
 | `/profile` | `app/profile/page.tsx` | Customer | Profile, membership badge, saved addresses + `AddAddressModal` (Google Maps picker). |
-| `/cart` | `app/cart/page.tsx` | Customer | Cart CRUD, `AddressDropdown`, `CheckoutReviewModal`, `CheckoutConfirmationModal`. |
-| `/payment/[transactionId]` | `app/payment/[transactionId]/page.tsx` | Customer | Countdown timer, channel picker, copyable transfer details, "I Have Paid" form, 8s polling while `WAITING_CONFIRMATION`. |
+| `/cart` | `app/cart/page.tsx` | Customer | Cart CRUD, **Metode Pengiriman** selector (`PICKUP`, `LOCAL_DELIVERY`, `OUTSIDE_DELIVERY`), conditional pickup info / `AddressDropdown`, `CheckoutReviewModal`, `CheckoutConfirmationModal`. |
+| `/payment/[transactionId]` | `app/payment/[transactionId]/page.tsx` | Customer | Countdown timer, 5-method channel picker (`BANK_TRANSFER`, `QRIS`, `E_WALLET`, `COD`, `TOKYO_POINT`), copyable transfer details, **Upload Payment Screenshot** form (max 2 MB JPG/PNG/WebP), "I Have Paid" modal, 8s polling while `WAITING_CONFIRMATION`. |
 | `/orders` | `app/orders/page.tsx` | Customer | Paginated orders grouped by status priority (`TransactionCard`, `StatusBadge`). |
 | `/orders/[id]` | `app/orders/[id]/page.tsx` | Customer | Order detail + CTA to `/payment/[transactionId]` if unpaid. |
 
@@ -307,8 +310,8 @@ Frontend/tokyogo-frontend/
 | `/admin/products/new` & `[id]/edit` | `app/admin/(panel)/products/...` | Live | Create/edit product (`ProductForm.tsx`, multipart). |
 | `/admin/products/[id]/flash-sale` | `app/admin/(panel)/products/[id]/flash-sale/page.tsx` | Live *(broken URL)* | Per-unit flash sale config (see FE/BE mismatch in §4). |
 | `/admin/products/categories` | `app/admin/(panel)/products/categories/page.tsx` | Live | Manage categories, subcategories, category images, brands. |
-| `/admin/transactions` & `[id]` | `app/admin/(panel)/transactions/...` | Live | Filterable order list + detail with inline Approve/Reject payment modals. |
-| `/admin/payments` | `app/admin/(panel)/payments/page.tsx` | Live | 20s-polled payment review inbox + Approve/Reject modals (`AdminSidebar` also polls count every 20s). |
+| `/admin/transactions` & `[id]` | `app/admin/(panel)/transactions/...` | Live | Filterable order list (`All` / `Needs review`) + structured receipt detail view (total, timestamps, customer, method, delivery/pickup, protected payment proof photo viewer, items) + always-visible Decision card (Accept/Reject enabled on `WAITING_CONFIRMATION`, disabled otherwise), redirecting to `/admin/payments`. |
+| `/admin/payments` | `app/admin/(panel)/payments/page.tsx` | Live | 20s-polled payment review inbox + Approve/Reject modals + detail link to `/admin/transactions/[id]` (`AdminSidebar` also polls count every 20s). |
 | `/admin/vouchers` | `app/admin/(panel)/vouchers/page.tsx` | Live | Voucher CRUD + filters (`VoucherFormModal.tsx`). |
 | `/admin/customers`, `/admin/sales`, `/admin/site` | `app/admin/(panel)/...` | **Mock** | UI prototypes backed by `services/adminMocks.ts` (`MockBadge`), except live `getHotProducts()` on `/admin/sales`. |
 
@@ -318,17 +321,17 @@ No Redux/Zustand store: state is local React state + URL query params + `AdminTh
 
 | Service File | Base URL (`services/config.ts`) | Auth Wrapper | Key Functions -> BE Endpoints | Primary FE Callers |
 |---|---|---|---|---|
-| `authFetch.ts` | `AUTH_API_BASE_URL` (`:5100`) | Customer JWT + auto-refresh | `POST /tokyo/api-auth/refresh`, `POST /tokyo/api-auth/delete` | All customer service files, `hooks/useAuth.ts` |
+| `authFetch.ts` | `AUTH_API_BASE_URL` (`:5100`) | Customer JWT + auto-refresh (preserves multipart boundary for `FormData`) | `POST /tokyo/api-auth/refresh`, `POST /tokyo/api-auth/delete` | All customer service files, `hooks/useAuth.ts` |
 | `authService.ts` | `:5100` | Public / `authFetch` | `registerUser`, `requestOtp`, `verifyOtp`, `loginUser`, `getCurrentUser`, `getUserProfile`, `getUserAddressList`, `addAddress` | `/register`, `/verify`, `/login`, `/profile`, `/cart`, `AddAddressModal` |
 | `productService.ts` | `API_BASE_URL` (`:5001`) | Public | `getProducts`, `getArrivalProducts`, `getProductList` (`POST /product/list`), `getProductDetail` | `/`, `/product/category`, `/product/[id]`, `/admin/products` |
 | `categoryService.ts` | `:5001` | Public | `getCategories`, `getSubCategoriesByCategoryId` | `/`, `useCategoryPage.ts` |
 | `cartservice.ts` | `CART_API_BASE_URL` (`:5002`) | `authFetch` | `addToCart`, `getCartList`, `getCartCount`, `updateCartItem`, `removeFromCart` | `/`, `/product/[id]`, `/cart` |
-| `transactionService.ts` | `TRANSACTION_API_BASE_URL` (`:5004`) | `authFetch` | `checkoutTransaction`, `getTransactionList`, `getTransactionDetail` | `/cart`, `/orders`, `/orders/[id]` |
-| `paymentService.ts` | `PAYMENT_API_BASE_URL` (`:5101`) | `authFetch` | `getPaymentByTransaction`, `selectPaymentMethod`, `confirmPayment` | `/payment/[transactionId]` |
+| `transactionService.ts` | `TRANSACTION_API_BASE_URL` (`:5004`) | `authFetch` | `getDeliveryMethods`, `checkoutTransaction` (passes `deliveryMethod` + optional `addressId`), `getTransactionList`, `getTransactionDetail` | `/cart`, `/orders`, `/orders/[id]` |
+| `paymentService.ts` | `PAYMENT_API_BASE_URL` (`:5101`) | `authFetch` | `getPaymentByTransaction`, `selectPaymentMethod`, `uploadPaymentProof`, `getCustomerPaymentProof`, `confirmPayment` | `/payment/[transactionId]` |
 | `adminAuth.ts` | `:5100` | Admin JWT (no refresh) | `adminLogin` (`POST /tokyo/group/ad-min/login`), `adminFetch` | `/admin/login`, all `admin*Service.ts` |
 | `adminProductService.ts` | `:5001` | `adminFetch` / Public | `createProduct`, `updateProduct`, `markProductAsNew`, `createFlashSale`*, `endFlashSale`*, `createCategory`, `uploadCategoryImage`, `createBrand`, `getBrandList`, `getHotProducts` | `/admin`, `/admin/products/**`, `/admin/sales` |
 | `adminTransactionService.ts` | `:5004` | `adminFetch` | `getAdminTransactionList`, `getAdminTransactionDetail` | `/admin/transactions`, `/admin/transactions/[id]` |
-| `adminPaymentService.ts` | `:5101` | `adminFetch` | `getAdminPaymentInbox`, `getAdminPaymentInboxCount`, `getAdminPaymentByTransaction`, `approvePayment`, `rejectPayment` | `AdminSidebar`, `/admin/payments`, `/admin/transactions/[id]` |
+| `adminPaymentService.ts` | `:5101` | `adminFetch` | `getAdminPaymentInbox`, `getAdminPaymentInboxCount`, `getAdminPaymentByTransaction`, `getAdminPaymentProof`, `approvePayment`, `rejectPayment` | `AdminSidebar`, `/admin/payments`, `/admin/transactions/[id]` |
 | `adminVoucherService.ts` | `:5100` | `adminFetch` | `createVoucher`, `updateVoucher`, `listVouchers` | `/admin/vouchers`, `VoucherFormModal` |
 
 ### Frontend Navigation Flow Diagram
@@ -339,11 +342,11 @@ flowchart LR
     Home --> Detail["/product/[id]"]
     Cat --> Detail
     Detail -->|Unauth| Login["/login or /register -> /verify"]
-    Detail -->|Add to Cart| Cart["/cart"]
+    Detail -->|Add to Cart| Cart["/cart (Metode Pengiriman + Address)"]
     Home -->|Quick Add| Cart
     Cart -->|Checkout Modal| Pay["/payment/[transactionId]"]
-    Pay -->|Select Channel & Confirm| Poll["WAITING_CONFIRMATION (8s poll)"]
-    Poll -->|Admin Approves on /admin/payments| Paid["PAID -> /orders/[id]"]
+    Pay -->|Select Channel, Upload Proof if needed & Confirm| Poll["WAITING_CONFIRMATION (8s poll)"]
+    Poll -->|Admin Reviews on /admin/payments or /admin/transactions/[id]| Paid["PAID -> /orders/[id]"]
     Poll -->|Rejected / Expired| End["REJECTED / EXPIRED"]
     Orders["/orders"] -->|WAITING_PAYMENT| Pay
     Orders -->|Other Statuses| OrderDetail["/orders/[id]"]
@@ -426,6 +429,9 @@ Use `scripts/verify_store.py` (documented in [AGENTS.md](../AGENTS.md)) instead 
 ```bash
 python scripts/verify_store.py health
 python scripts/verify_store.py --as customer flow-customer --qty 1
+python scripts/verify_store.py --as customer flow-customer --qty 2 --delivery-method PICKUP --channel DANA --proof-file <IMAGE_PATH>
 python scripts/verify_store.py --as admin flow-admin
 python scripts/verify_store.py --as customer check-rbac
 ```
+
+See [Admin catalog commands](../AGENTS.md#admin-catalog-commands) for CLI writes and the product metadata format.

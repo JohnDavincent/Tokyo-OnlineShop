@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Local-only Runtime E2E Verification CLI for Tokyo GO microservices.
+Local-only runtime verification and admin catalog CLI for Tokyo GO.
 Optimized for AI coding agents: compact JSON output, clean error handling, exit 0/1.
 """
 
@@ -188,7 +188,7 @@ def detect_image_mime(data: bytes, path: Path) -> tuple[str, str]:
         return "image/png", f"{path.stem}.png"
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp", f"{path.stem}.webp"
-    raise ValueError(f"Unsupported proof image format (must be JPEG, PNG, or WebP): {path}")
+    raise ValueError(f"Unsupported image format (must be JPEG, PNG, or WebP): {path}")
 
 
 def wait_for_payment_window(
@@ -556,8 +556,52 @@ def cmd_check_rbac(urls: dict[str, str], role: str) -> tuple[bool, dict[str, Any
     return all_ok, {"command": "check-rbac", "ok": all_ok, "probes": results}
 
 
+def cmd_catalog(urls: dict[str, str], args: argparse.Namespace) -> tuple[bool, dict[str, Any]]:
+    if args.role != "admin":
+        raise ValueError(f"{args.command} requires --as admin")
+
+    url = f"{urls['product']}/tokyo/gropup/ad-min/{args.resource}"
+    if args.method == "PUT":
+        url = f"{url}/{args.id}"
+
+    body = None
+    files = None
+    if args.resource == "product":
+        metadata = json.loads(args.file.read_text(encoding="utf-8-sig"))
+        if not isinstance(metadata, dict):
+            raise ValueError("Product metadata file must contain a single JSON object")
+        files = [("metadata", (None, json.dumps(metadata), "application/json"))]
+        for path in args.image:
+            image_data = path.read_bytes()
+            content_type, filename = detect_image_mime(image_data, path)
+            files.append(("images", (filename, image_data, content_type)))
+    else:
+        name = args.name.strip()
+        if not 1 <= len(name) <= 255:
+            raise ValueError("Name must contain 1 to 255 characters")
+        body = {"name": name}
+        if args.resource == "category" and args.method == "POST" and args.parent_id:
+            body["parent_id"] = str(args.parent_id)
+
+    status, response = request_json(
+        args.method,
+        url,
+        headers=auth_headers(login_admin(urls)),
+        json_body=body,
+        files=files,
+    )
+    ok = 200 <= status < 300
+    result = {"command": args.command, "ok": ok, "http": status}
+    if isinstance(response, dict):
+        result.update(response if "raw" in response else {
+            "message": response.get("message"),
+            "data": response.get("data"),
+        })
+    return ok, result
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Tokyo GO local-only E2E verification CLI")
+    parser = argparse.ArgumentParser(description="Tokyo GO local-only verification and catalog admin CLI")
     parser.add_argument("--as", dest="role", choices=["customer", "admin"], default="customer", help="Role context for auth")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -574,6 +618,23 @@ def build_parser() -> argparse.ArgumentParser:
     fa.add_argument("--order-id", default=None, help="Optional existing transaction UUID to approve")
 
     sub.add_parser("check-rbac", help="Verify customer token gets 403 on admin endpoints")
+
+    for resource in ("brand", "category"):
+        create = sub.add_parser(f"create-{resource}", help=f"Create a {resource} as admin")
+        create.set_defaults(resource=resource, method="POST")
+        create.add_argument("--name", required=True)
+        if resource == "category":
+            create.add_argument("--parent-id", type=uuid.UUID, help="Parent category UUID for a subcategory")
+
+        update = sub.add_parser(f"update-{resource}", help=f"Rename a {resource} as admin")
+        update.set_defaults(resource=resource, method="PUT")
+        update.add_argument("--id", type=uuid.UUID, required=True)
+        update.add_argument("--name", required=True)
+
+    product = sub.add_parser("create-product", help="Create a product as admin")
+    product.set_defaults(resource="product", method="POST")
+    product.add_argument("--file", type=Path, required=True, help="Product metadata JSON file")
+    product.add_argument("--image", type=Path, action="append", default=[], help="Optional JPEG, PNG, or WebP (repeat for multiple images)")
     return parser
 
 
@@ -598,8 +659,8 @@ def main() -> int:
         elif args.command == "check-rbac":
             ok, payload = cmd_check_rbac(urls, args.role)
         else:
-            ok, payload = False, {"ok": False, "error": f"Unknown command: {args.command}"}
-    except (ValueError, RuntimeError, requests.RequestException) as exc:
+            ok, payload = cmd_catalog(urls, args)
+    except (OSError, ValueError, RuntimeError) as exc:
         ok = False
         payload = {"command": args.command, "ok": False, "error": str(exc)}
 

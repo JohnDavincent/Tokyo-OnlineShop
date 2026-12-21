@@ -30,3 +30,33 @@ python scripts/verify_store.py --as customer check-rbac
 ```
 
 All commands output compact JSON to `stdout` and exit `0` on pass or `1` on fail.
+
+### Admin catalog commands
+
+Run against the local HTTP endpoints for `user-services` and `product-services`. Use the admin credentials in `.env.local`. Writes go to the database connected to the running product service.
+
+```powershell
+python scripts/verify_store.py --as admin create-brand --name "Contoh Brand"
+python scripts/verify_store.py --as admin update-brand --id <BRAND_UUID> --name "Brand Baru"
+python scripts/verify_store.py --as admin create-category --name "Makanan Ringan"
+python scripts/verify_store.py --as admin create-category --name "Keripik" --parent-id <CATEGORY_UUID>
+python scripts/verify_store.py --as admin update-category --id <CATEGORY_UUID> --name "Camilan"
+python scripts/verify_store.py --as admin create-product --file product.json
+```
+
+Read the UUID from `data.id` in each successful response. Both update commands rename the existing record using its UUID. To create a product, put the parent category UUID in `category` and the exact child category name in `subCategory`. Use a unique product name and SKU.
+
+```json
+{
+  "name": "Keripik Contoh 130g",
+  "sku": "DEMO-KERIPIK-130G",
+  "stock": 10,
+  "baseWeight": 130,
+  "brand": "<BRAND_UUID>",
+  "category": "<CATEGORY_UUID>",
+  "subCategory": "Keripik",
+  "unitList": [{"unit": "pack", "convertQuantity": 1, "basePrice": 15000, "sellPrice": 19000}]
+}
+```
+
+For product photos, repeat `--image <PATH>` for each JPEG, PNG, or WebP file. Optional metadata `altTexts` follows the same file order.

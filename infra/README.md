@@ -65,9 +65,30 @@ Konfigurasi frontend di `services/config.ts` sudah menggunakan port berikut:
 
 ## Database dan jaringan
 
-Environment Compose mengganti koneksi Supabase dengan PostgreSQL lokal **hanya
-untuk container**. Konfigurasi Supabase di `application.yaml/yml` tetap tersedia
-ketika menjalankan Java dari IDE tanpa override.
+Compose menggunakan PostgreSQL lokal secara default. Konfigurasi datasource di
+`application.yaml/yml` berlaku saat menjalankan Java dari IDE tanpa override.
+
+Untuk menggunakan database Supabase yang sudah memiliki schema Tokyo GO, ambil
+host, port, database, dan username dari **Connect → Session pooler**. Simpan
+sertifikat CA dari **Database Settings → SSL Configuration** sebagai
+`infra/supabase-ca.pem`. Simpan pengaturan berikut di `infra/.env.supabase`.
+File kredensial dan sertifikat diabaikan oleh Git.
+
+```dotenv
+SUPABASE_JDBC_URL='jdbc:postgresql://<pooler-host>:5432/postgres?sslmode=verify-full&sslrootcert=/run/tokyo-db/supabase-ca.pem'
+SUPABASE_DB_USER='<pooler-username>'
+SUPABASE_DB_PASSWORD='<database-password>'
+```
+
+```powershell
+docker compose --env-file infra/.env.supabase -f infra/docker-compose.yml -f infra/docker-compose.supabase.yml up -d --wait --wait-timeout 300
+python scripts/verify_store.py health
+```
+
+Kelima service menggunakan database Supabase yang sama. Saat startup, Hibernate
+memvalidasi schema yang ada. Seeder akun lokal dan inisialisasi SQL Spring
+dinonaktifkan untuk Supabase. Gunakan kembali perintah Compose tanpa file
+override untuk beralih ke database lokal.
 
 Database lokal mulai kosong; data produk, kategori, akun, alamat, dan transaksi
 dari Supabase tidak otomatis disalin. Registrasikan akun dan isi data development

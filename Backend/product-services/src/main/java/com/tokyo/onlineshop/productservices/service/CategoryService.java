@@ -9,6 +9,7 @@ import java.util.UUID;
 public interface CategoryService {
 
     BaseResponse CreateCategory(CreateCategoryRequest request);
+    BaseResponse updateCategory(UUID id, String name);
     BaseResponse createImage(UUID categoryId, MultipartFile file);
     BaseResponse getCategoryList();
     BaseResponse getSubCategoryList(UUID parentId);

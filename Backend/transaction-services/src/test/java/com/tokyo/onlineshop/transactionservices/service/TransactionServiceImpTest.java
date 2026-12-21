@@ -2,12 +2,14 @@ package com.tokyo.onlineshop.transactionservices.service;
 
 import com.tokyo.common.enums.DeliveryMethod;
 import com.tokyo.common.event.TransactionCreatedEvent;
+import com.tokyo.common.exception.BadRequestException;
 import com.tokyo.common.exception.NotFoundException;
 import com.tokyo.onlineshop.transactionservices.client.CartClient;
 import com.tokyo.onlineshop.transactionservices.client.ProductClient;
 import com.tokyo.onlineshop.transactionservices.client.UserClient;
 import com.tokyo.onlineshop.transactionservices.dto.AddTransactionRequest;
 import com.tokyo.onlineshop.transactionservices.dto.AddTransactionResponseDto;
+import com.tokyo.onlineshop.transactionservices.dto.CartDetailDto;
 import com.tokyo.onlineshop.transactionservices.dto.GetUserAddressDto;
 import com.tokyo.onlineshop.transactionservices.entity.Transaction;
 import com.tokyo.onlineshop.transactionservices.repository.TransactionRepository;
@@ -44,8 +46,6 @@ class TransactionServiceImpTest {
     @Mock
     private TransactionRepository repository;
     @Mock
-    private TransactionDetailService detailService;
-    @Mock
     private UserClient userClient;
     @Mock
     private CartClient cartClient;
@@ -57,6 +57,7 @@ class TransactionServiceImpTest {
     private static final String AUTHORIZATION = "Bearer test-token";
     private static final BigDecimal ITEM_SUBTOTAL = new BigDecimal("35000");
     private final UUID transactionId = UUID.randomUUID();
+    private final UUID userId = UUID.randomUUID();
     private final AtomicReference<Transaction> saved = new AtomicReference<>();
     private TransactionServiceImp service;
 
@@ -66,19 +67,26 @@ class TransactionServiceImpTest {
         request.addHeader(HttpHeaders.AUTHORIZATION, AUTHORIZATION);
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(UUID.randomUUID().toString(), null, List.of()));
+                UsernamePasswordAuthenticationToken.authenticated(userId.toString(), null, List.of()));
 
-        service = new TransactionServiceImp(repository, detailService,
+        service = new TransactionServiceImp(repository, new TransactionDetailServiceImp(),
                 new TransactionAddressServiceImp(userClient, repository), cartClient, productClient, events);
+    }
+
+    private CartDetailDto cartItem(String name) {
+        return CartDetailDto.builder().cartDetailId(UUID.randomUUID()).productId(UUID.randomUUID())
+                .productUnitId(UUID.randomUUID()).productName(name).productUnit("pcs")
+                .quantity(1).price(ITEM_SUBTOTAL).subTotal(BigDecimal.ZERO).build();
+    }
+
+    private void prepareOrder(CartDetailDto selectedCartItem) {
+        when(repository.consumeCartItem(userId, selectedCartItem.getCartDetailId(), selectedCartItem.getProductId(),
+                selectedCartItem.getProductUnitId(), selectedCartItem.getQuantity(), selectedCartItem.getPrice())).thenReturn(1);
         when(repository.save(any(Transaction.class))).thenAnswer(invocation -> {
             Transaction transaction = invocation.getArgument(0);
             transaction.setId(transactionId);
             saved.set(transaction);
             return transaction;
-        });
-        when(detailService.addTransactionDetail(transactionId)).thenAnswer(invocation -> {
-            saved.get().setGrandTotal(ITEM_SUBTOTAL);
-            return List.of();
         });
     }
 
@@ -91,6 +99,9 @@ class TransactionServiceImpTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void defaultsToPickupWithoutSavedAddress(boolean omitBody) {
+        CartDetailDto item = cartItem("Kopi");
+        when(cartClient.getCartDetail(AUTHORIZATION)).thenReturn(List.of(item));
+        prepareOrder(item);
         when(userClient.userAddressList(AUTHORIZATION)).thenReturn(List.of());
         when(repository.findById(transactionId)).thenAnswer(invocation -> Optional.of(saved.get()));
 
@@ -107,6 +118,9 @@ class TransactionServiceImpTest {
     @ParameterizedTest
     @EnumSource(value = DeliveryMethod.class, names = {"LOCAL_DELIVERY", "OUTSIDE_DELIVERY"})
     void savesDeliveryMethodAddressAndChannelAndEmitsThem(DeliveryMethod method) {
+        CartDetailDto item = cartItem("Kopi");
+        when(cartClient.getCartDetail(AUTHORIZATION)).thenReturn(List.of(item));
+        prepareOrder(item);
         GetUserAddressDto address = new GetUserAddressDto();
         address.setIsDefaultShipping(true);
         address.setPostalCode("75325");
@@ -114,7 +128,7 @@ class TransactionServiceImpTest {
         when(repository.findById(transactionId)).thenAnswer(invocation -> Optional.of(saved.get()));
 
         AddTransactionResponseDto response = (AddTransactionResponseDto)
-                service.createTransaction(new AddTransactionRequest(null, method, "BNI")).data();
+                service.createTransaction(new AddTransactionRequest(null, method, "BNI", null)).data();
 
         assertEquals(method, saved.get().getDeliveryMethod());
         assertEquals("BNI", saved.get().getPaymentChannelCode());
@@ -125,12 +139,44 @@ class TransactionServiceImpTest {
     }
 
     @Test
-    void deliveryWithoutAddressFailsBeforeClearingCartOrPublishing() {
+    void deliveryWithoutAddressDoesNotPublishAnOrder() {
+        CartDetailDto item = cartItem("Kopi");
+        when(cartClient.getCartDetail(AUTHORIZATION)).thenReturn(List.of(item));
+        prepareOrder(item);
         when(userClient.userAddressList(AUTHORIZATION)).thenReturn(List.of());
 
         assertThrows(NotFoundException.class, () -> service.createTransaction(
-                new AddTransactionRequest(null, DeliveryMethod.LOCAL_DELIVERY, null)));
-        verifyNoInteractions(cartClient, events);
+                new AddTransactionRequest(null, DeliveryMethod.LOCAL_DELIVERY, null, null)));
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void checksOutOnlySelectedCartRows() {
+        CartDetailDto selected = cartItem("Kopi");
+        CartDetailDto remaining = cartItem("Teh");
+        when(cartClient.getCartDetail(AUTHORIZATION)).thenReturn(List.of(selected, remaining));
+        prepareOrder(selected);
+        when(userClient.userAddressList(AUTHORIZATION)).thenReturn(List.of());
+        when(repository.findById(transactionId)).thenAnswer(invocation -> Optional.of(saved.get()));
+
+        var request = AddTransactionRequest.builder().cartItems(List.of(new AddTransactionRequest.CartItem(
+                selected.getCartDetailId(), selected.getQuantity(), selected.getPrice()))).build();
+        var response = (AddTransactionResponseDto) service.createTransaction(request).data();
+
+        assertEquals(List.of("Kopi"), response.getTransactionDetail().stream().map(detail -> detail.getProductName()).toList());
+        assertEquals(ITEM_SUBTOTAL, response.getGrandTotal());
+        verify(repository, never()).consumeCartItem(eq(userId), eq(remaining.getCartDetailId()), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void rejectsAStaleReviewBeforeWriting() {
+        CartDetailDto item = cartItem("Kopi");
+        when(cartClient.getCartDetail(AUTHORIZATION)).thenReturn(List.of(item));
+        var request = AddTransactionRequest.builder().cartItems(List.of(new AddTransactionRequest.CartItem(
+                item.getCartDetailId(), item.getQuantity() + 1, item.getPrice()))).build();
+
+        assertThrows(BadRequestException.class, () -> service.createTransaction(request));
+        verifyNoInteractions(repository, events);
     }
 
     private void assertEvent(DeliveryMethod method, String channelCode) {
@@ -139,6 +185,5 @@ class TransactionServiceImpTest {
         assertEquals(method, capture.getValue().deliveryMethod());
         assertEquals(channelCode, capture.getValue().paymentChannelCode());
         assertEquals(ITEM_SUBTOTAL, capture.getValue().grandTotal());
-        verify(cartClient).deleteUserCart(AUTHORIZATION);
     }
 }

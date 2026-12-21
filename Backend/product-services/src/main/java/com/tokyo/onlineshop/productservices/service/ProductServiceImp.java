@@ -181,6 +181,7 @@ public class ProductServiceImp implements ProductService {
 
     private CreateProductResponse buildProductResponse(Product product, ValidatedProductRequest validated) {
         return CreateProductResponse.builder()
+                .id(product.getId())
                 .name(product.getName())
                 .sku(product.getSku())
                 .stock(product.getStock())
@@ -269,12 +270,16 @@ public class ProductServiceImp implements ProductService {
         Product existProduct = productRepository.findById(id).orElseThrow(() -> new NotFoundException("Product Not Found!!"));
         Brand productBrand = brandRepository.findById(existProduct.getBrand().getId()).orElseThrow(() -> new NotFoundException("Brand is not found"));
         Category productSubCategory = categoryRepository.findById(existProduct.getCategory().getId()).orElseThrow(() -> new NotFoundException("Category not found"));
-        Category productCategory = categoryRepository.findByParentIdAndName(productSubCategory.getParentId(),productSubCategory.getName());
+        UUID parentId = productSubCategory.getParentId();
+        Category productCategory = parentId == null
+                ? productSubCategory
+                : categoryRepository.findById(parentId).orElse(productSubCategory);
 
         GetProductDetailResponse data = GetProductDetailResponse.builder()
                 .id(existProduct.getId())
                 .name(existProduct.getName())
                 .sku(existProduct.getSku())
+                .stock(existProduct.getStock())
                 .description(existProduct.getDescription())
                 .baseWeight(existProduct.getBaseWeightUnit())
                 .status(existProduct.getStatus())
@@ -287,7 +292,9 @@ public class ProductServiceImp implements ProductService {
                                 .unit(unit.getUnit())
                                 .basePrice(unit.getUnitBasePrice())
                                 .sellPrice(unit.getUnitSellPrice())
-                                .convertUnit(unit.getQuantityUnit())
+                                .convertUnit(unit.getQuantityUnit() != null
+                                        ? unit.getQuantityUnit()
+                                        : unit.getConvertQuantity())
                                 .build()
                 ).toList())
                 .imageList(existProduct.getProductImageList().stream().map(

@@ -9,8 +9,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiImage } from '../lib/api';
 
 export const c = {
-  page: '#F2F8F3', card: '#FFFFFF', mint: '#E4F7EB', border: '#CDE4D5',
-  green: '#008D49', forest: '#075238', text: '#122C20', muted: '#52685B', red: '#BD2934',
+  page: '#F7F9F7',
+  card: '#FFFFFF',
+  subtle: '#F0F5F1',
+  mint: '#EAF3EC',
+  sageBorder: '#CBE0D0',
+  border: '#E3EAE5',
+  green: '#2D5A43',
+  forest: '#2D5A43',
+  primaryHover: '#224F39',
+  text: '#1E2421',
+  muted: '#64706A',
+  red: '#C83E37',
+  vermilion: '#C83E37',
+  vermilionSoft: '#FFEDEA',
+  vermilionText: '#8E1214',
+  sakuraSoft: '#FADADD',
+  sakuraBlush: '#F4B6C2',
   gold: '#FFD36C',
 };
 
@@ -40,13 +55,30 @@ const nav = [
   { route: '/account', label: 'Akun', icon: 'person-outline' },
 ] as const;
 
-export function Screen({ title, children, tabs = false, refreshControl }: {
-  title?: string; children: ReactNode; tabs?: boolean; refreshControl?: ScrollViewProps['refreshControl'];
+export function Screen({
+  title,
+  header,
+  footer,
+  children,
+  tabs = false,
+  scroll = true,
+  cartBadge = 0,
+  refreshControl,
+}: {
+  title?: string;
+  header?: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+  tabs?: boolean;
+  scroll?: boolean;
+  cartBadge?: number;
+  refreshControl?: ScrollViewProps['refreshControl'];
 }) {
   const pathname = usePathname();
   return (
     <SafeAreaView style={common.screen}>
-      {title && (
+      {header}
+      {!header && title && (
         <View style={styles.topbar}>
           <Pressable
             accessibilityRole="button" accessibilityLabel="Kembali" style={styles.iconButton}
@@ -57,27 +89,47 @@ export function Screen({ title, children, tabs = false, refreshControl }: {
           <Text style={styles.topTitle} accessibilityRole="header">{title}</Text>
         </View>
       )}
-      <ScrollView
-        style={styles.scroll} contentContainerStyle={common.content}
-        keyboardShouldPersistTaps="handled" refreshControl={refreshControl}
-      >
-        {children}
-      </ScrollView>
+      {scroll ? (
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            common.content,
+            (tabs || footer) ? { paddingBottom: tabs && footer ? 16 : 24 } : null,
+          ]}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={refreshControl}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={styles.scroll}>{children}</View>
+      )}
+      {footer}
       {tabs && (
-        <View style={styles.nav}>
-          {nav.map((item) => {
-            const active = item.route === pathname;
-            const color = active ? c.green : c.muted;
-            return (
-              <Pressable
-                key={item.route} accessibilityRole="tab" accessibilityState={{ selected: active }}
-                style={styles.tab} onPress={() => router.navigate(item.route)}
-              >
-                <View style={[styles.tabIcon, active && styles.activeTab]}><Icon name={item.icon} color={color} /></View>
-                <Text numberOfLines={1} style={[styles.tabText, { color }]}>{item.label}</Text>
-              </Pressable>
-            );
-          })}
+        <View style={styles.navWrap}>
+          <View style={styles.nav}>
+            {nav.map((item) => {
+              const active = item.route === pathname;
+              const color = active ? c.green : c.muted;
+              const showBadge = item.route === '/cart' && cartBadge > 0;
+              return (
+                <Pressable
+                  key={item.route} accessibilityRole="tab" accessibilityState={{ selected: active }}
+                  style={styles.tab} onPress={() => router.navigate(item.route)}
+                >
+                  <View style={[styles.tabIcon, active && styles.activeTab]}>
+                    <Icon name={active ? (item.icon.replace('-outline', '') as IconName) : item.icon} size={19} color={color} />
+                    {showBadge && (
+                      <View style={styles.badge}>
+                        <Text style={styles.badgeText}>{cartBadge > 99 ? '99+' : cartBadge}</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text numberOfLines={1} style={[styles.tabText, { color }]}>{item.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
       )}
     </SafeAreaView>
@@ -160,7 +212,7 @@ export function StoreImage({ url, label, service = 'products', fallback = 'cube-
   const local = filename && service === 'products' ? localImages[filename] : undefined;
   const source = local ?? (uri && failed !== uri ? { uri } : undefined);
   return source
-    ? <Image source={source} accessibilityLabel={label} resizeMode="contain" style={styles.image} onError={() => setFailed(uri)} />
+    ? <Image source={source} accessibilityLabel={label} resizeMode="contain" resizeMethod="resize" style={styles.image} onError={() => setFailed(uri)} />
     : <Icon name={fallback} size={size} color="#659781" />;
 }
 
@@ -169,11 +221,14 @@ const styles = StyleSheet.create({
   topbar: { paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', minHeight: 55, backgroundColor: c.card, borderBottomWidth: 1, borderBottomColor: c.border },
   topTitle: { ...common.title, fontSize: 19, flex: 1 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  nav: { borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.card, flexDirection: 'row', paddingVertical: 5, paddingHorizontal: 4 },
-  tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  tabIcon: { paddingHorizontal: 13, paddingVertical: 4, borderRadius: 20 },
+  navWrap: { paddingHorizontal: 14, paddingBottom: 10, paddingTop: 4, backgroundColor: c.page },
+  nav: { borderWidth: 1, borderColor: c.border, borderRadius: 20, backgroundColor: c.card, flexDirection: 'row', paddingVertical: 6, paddingHorizontal: 4, elevation: 4, shadowColor: '#1E2421', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
+  tab: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tabIcon: { paddingHorizontal: 12, paddingVertical: 3, borderRadius: 16, position: 'relative' },
   activeTab: { backgroundColor: c.mint },
   tabText: { fontSize: 10, fontWeight: '700' },
+  badge: { position: 'absolute', top: -3, right: 2, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: c.green, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
   button: { minHeight: 46, paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12, backgroundColor: c.green, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 7 },
   outline: { backgroundColor: c.mint, borderWidth: 1, borderColor: c.border },
   buttonText: { fontSize: 14, fontWeight: '800', textAlign: 'center' },

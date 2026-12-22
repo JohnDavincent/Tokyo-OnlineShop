@@ -15,6 +15,7 @@ export type ApiProduct = {
   altText: string;
   category: string;
   subCategory?: string;
+  isHot?: boolean;
   unitList: UnitList[];
 };
 

@@ -15,6 +15,22 @@ export async function getArrivalProducts(): Promise<ApiProduct[]> {
   return extractProducts(json);
 }
 
+export async function getHotProducts(): Promise<ApiProduct[]> {
+  const res = await fetch(`${API_BASE_URL}/tokyo/gropup/product/hot`);
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error("Failed to fetch hot products");
+  const json = await res.json();
+  return extractProducts(json);
+}
+
+export async function getNewProducts(): Promise<ApiProduct[]> {
+  const res = await fetch(`${API_BASE_URL}/tokyo/gropup/product/new`);
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error("Failed to fetch new products");
+  const json = await res.json();
+  return extractProducts(json);
+}
+
 export async function getProductsByCategory(categoryId: string): Promise<ApiProduct[]> {
   const productUrl = categoryId
     ? `${API_BASE_URL}/tokyo/gropup/product/category-list/${categoryId}`

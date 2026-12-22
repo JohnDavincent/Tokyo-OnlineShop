@@ -1,134 +1,500 @@
-import { router } from 'expo-router';
-import { Pressable, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { CategoryTile, ProductTile, PromotionRail, Rail, SectionHeading, StoreBanner } from '../components/merchandising';
-import { c, common, Icon, Notice, Screen, type IconName } from '../components/ui';
-import { shop } from '../lib/api';
-import { displayUnit, promotionItems, rupiah, unitPrice } from '../lib/catalog';
+import { useCallback, useEffect, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { Image, Pressable, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import {
+  CategoryTile,
+  FlashSaleSection,
+  ProductTile,
+  Rail,
+  SectionHeading,
+  StoreBanner,
+} from '../components/merchandising';
+import QuickAddSheet from '../components/QuickAddSheet';
+import { c, common, Icon, Notice, Screen } from '../components/ui';
+import { shop, type Product } from '../lib/api';
+import { rupiah, splitCountdown } from '../lib/catalog';
+import {
+  ANNOUNCEMENT_MOCK,
+  PRICE_ALERT_MOCK,
+  STORE_STATUS_MOCK,
+} from '../lib/mocks';
+import { useSession } from '../lib/session';
 import { useData } from '../lib/use-data';
 
-const shortcuts: { label: string; icon: IconName; delivery?: string }[] = [
-  { label: 'Toko', icon: 'storefront-outline' },
-  { label: 'Antar', icon: 'bicycle-outline', delivery: 'LOCAL_DELIVERY' },
-  { label: 'Ambil', icon: 'bag-handle-outline', delivery: 'PICKUP' },
-];
+function getCurrentTimeMeta() {
+  const now = new Date();
+  const hours = now.getHours();
+  const minutes = String(now.getMinutes()).padStart(2, '0');
+  const isOpen = hours >= STORE_STATUS_MOCK.openHour && hours < STORE_STATUS_MOCK.closeHour;
+  return {
+    timeLabel: `${String(hours).padStart(2, '0')}.${minutes}`,
+    isOpen,
+  };
+}
 
 export default function Home() {
+  const { tokens } = useSession();
+  const { width } = useWindowDimensions();
+  const tileWidth = Math.max(158, Math.min(182, Math.round((width - 44) / 2.05)));
+
+  // Live backend endpoints
+  const categories = useData(shop.categories);
   const featured = useData(shop.featured);
   const arrivals = useData(shop.arrivals);
-  const categories = useData(shop.categories);
-  const { width } = useWindowDimensions();
-  const tileWidth = Math.max(127, Math.min(176, Math.round((width - 38) / 2.55)));
-  const promos = promotionItems(featured.data ?? []);
-  const refresh = () => { void Promise.all([featured.reload(), arrivals.reload(), categories.reload()]); };
+  const newProducts = useData(shop.newProducts);
+  const hotProducts = useData(shop.hot);
+  const cart = useData(shop.cart, !!tokens);
+  const orders = useData(useCallback(() => shop.orders(1), []), !!tokens);
+  const deliveries = useData(shop.deliveries, !!tokens);
+
+  // Store clock (updated every 30s so Home does not re-render every second)
+  const [timeMeta, setTimeMeta] = useState(getCurrentTimeMeta);
+  const [showHours, setShowHours] = useState(false);
+  const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeMeta(getCurrentTimeMeta());
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const reloadCart = cart.reload;
+  const reloadOrders = orders.reload;
+  useFocusEffect(
+    useCallback(() => {
+      if (tokens) {
+        void reloadCart();
+        void reloadOrders();
+      }
+    }, [tokens, reloadCart, reloadOrders]),
+  );
+
+  const refresh = () => {
+    setTimeMeta(getCurrentTimeMeta());
+    void Promise.all([
+      categories.reload(),
+      featured.reload(),
+      arrivals.reload(),
+      newProducts.reload(),
+      hotProducts.reload(),
+      ...(tokens ? [cart.reload(), orders.reload(), deliveries.reload()] : []),
+    ]);
+  };
+
+  // Resolve live lists with graceful fallbacks
+  const newList: Product[] =
+    newProducts.data && newProducts.data.length > 0
+      ? newProducts.data
+      : arrivals.data && arrivals.data.length > 0
+        ? arrivals.data
+        : featured.data ?? [];
+
+  const popularList: Product[] =
+    hotProducts.data && hotProducts.data.length > 0
+      ? hotProducts.data
+      : featured.data ?? [];
+
+  const cartItemCount = (cart.data?.itemList ?? []).reduce((sum, item) => sum + item.quantity, 0);
+  const sessionOrderCount = orders.data?.items?.length ?? 0;
+
+  const deliveryCodes = new Set((deliveries.data ?? []).map((d) => d.code));
+  const deliveryAvailable = !tokens || deliveryCodes.size === 0 || deliveryCodes.has('LOCAL_DELIVERY') || deliveryCodes.has('OUTSIDE_DELIVERY');
+  const pickupAvailable = !tokens || deliveryCodes.size === 0 || deliveryCodes.has('PICKUP');
+
+  const isNewLoading =
+    (newProducts.loading || arrivals.loading) && !newList.length;
+  const isPopularLoading =
+    (hotProducts.loading || featured.loading) && !popularList.length;
 
   return (
-    <Screen tabs refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={c.green} colors={[c.green]} />}>
-      <View style={styles.welcome}><Text numberOfLines={1} style={styles.welcomeText}>Selamat datang di Tokyo GO!  •  Belanja kebutuhan harian</Text></View>
-      <View style={styles.store}>
-        <View style={common.between}>
-          <View style={{ flex: 1 }}>
-            <Text accessibilityRole="header" style={styles.storeTitle}>Tokyo GO!</Text>
-            <Text style={common.meta}>Toko kebutuhan sehari-hari</Text>
+    <Screen
+      tabs
+      cartBadge={cartItemCount}
+      refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={c.green} colors={[c.green]} />}
+    >
+      {/* Calm Announcement Ticker (Mock) */}
+      <View style={styles.ticker}>
+        <Text numberOfLines={1} style={styles.tickerText}>{ANNOUNCEMENT_MOCK}</Text>
+      </View>
+
+      {/* Store Status Card */}
+      <View style={styles.storeCard}>
+        <View style={styles.storeHeader}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <View style={common.row}>
+              <View style={[styles.statusDot, { backgroundColor: timeMeta.isOpen ? c.green : c.vermilion }]} />
+              <Text accessibilityRole="header" style={styles.storeTitle}>{STORE_STATUS_MOCK.storeName}</Text>
+              <View style={[styles.statusPill, !timeMeta.isOpen && styles.statusPillClosed]}>
+                <Text style={[styles.statusPillText, !timeMeta.isOpen && styles.statusPillTextClosed]}>
+                  {timeMeta.isOpen ? 'BUKA' : 'TUTUP'}
+                </Text>
+              </View>
+            </View>
+            <Text style={common.meta}>
+              {timeMeta.isOpen ? 'Buka' : 'Tutup'} • Tutup pukul {STORE_STATUS_MOCK.closeLabel} • Sekarang {timeMeta.timeLabel}
+            </Text>
           </View>
-          <View style={styles.storeIcon}><Icon name="storefront" size={29} color={c.forest} /></View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Segarkan beranda" onPress={refresh} style={styles.refresh}>
-            <Icon name="refresh" size={17} />
+
+          <View style={common.row}>
+            <Image source={STORE_STATUS_MOCK.storefrontImage} style={styles.storeThumb} resizeMode="cover" />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Muat ulang status toko"
+              onPress={refresh}
+              style={styles.refreshBtn}
+            >
+              <Icon name="refresh" size={18} color={c.muted} />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Fulfillment Chips */}
+        <View style={styles.chipRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.navigate('/catalog')}
+            style={styles.chip}
+          >
+            <View style={styles.chipTop}>
+              <Icon name="storefront-outline" size={14} color={c.muted} />
+              <Text style={styles.chipLabel}>TOKO</Text>
+            </View>
+            <Text style={[styles.chipValue, !timeMeta.isOpen && { color: c.vermilion }]}>
+              {timeMeta.isOpen ? 'Buka' : 'Tutup'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.navigate({ pathname: '/cart', params: { delivery: 'LOCAL_DELIVERY' } })}
+            style={styles.chip}
+          >
+            <View style={styles.chipTop}>
+              <Icon name="bicycle-outline" size={14} color={c.muted} />
+              <Text style={styles.chipLabel}>ANTAR</Text>
+            </View>
+            <Text style={styles.chipValue}>{deliveryAvailable ? 'Tersedia' : 'Tutup'}</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.navigate({ pathname: '/cart', params: { delivery: 'PICKUP' } })}
+            style={styles.chip}
+          >
+            <View style={styles.chipTop}>
+              <Icon name="bag-handle-outline" size={14} color={c.muted} />
+              <Text style={styles.chipLabel}>AMBIL</Text>
+            </View>
+            <Text style={styles.chipValue}>{pickupAvailable ? 'Tersedia' : 'Tutup'}</Text>
           </Pressable>
         </View>
-        <View style={styles.shortcuts}>
-          {shortcuts.map((item) => (
-            <Pressable
-              key={item.label} accessibilityRole="button" style={styles.shortcut}
-              onPress={() => item.delivery
-                ? router.navigate({ pathname: '/cart', params: { delivery: item.delivery } })
-                : router.navigate('/catalog')}
-            >
-              <Icon name={item.icon} size={17} color={c.forest} /><Text style={styles.shortcutText}>{item.label}</Text>
-            </Pressable>
-          ))}
+
+        {/* Session Summary & Hours Toggle */}
+        <View style={styles.storeFooter}>
+          <Text style={styles.sessionSummary}>
+            Pesanan sesi ini: <Text style={{ color: c.text, fontWeight: '700' }}>{sessionOrderCount}</Text> • Keranjang:{' '}
+            <Text style={{ color: c.green, fontWeight: '700' }}>{cartItemCount} item</Text>
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setShowHours((prev) => !prev)}
+            style={styles.hoursToggle}
+          >
+            <Text style={styles.hoursToggleText}>Jam toko</Text>
+            <Icon name={showHours ? 'chevron-up' : 'chevron-down'} size={15} color={c.green} />
+          </Pressable>
+        </View>
+
+        {showHours && (
+          <View style={styles.hoursPanel}>
+            <Text style={common.meta}>{STORE_STATUS_MOCK.hoursDetail}</Text>
+          </View>
+        )}
+      </View>
+
+      {/* Sakura Spring Promo Banner (Mock Carousel) */}
+      <StoreBanner />
+
+      {/* Flash Sale Section (Mock) */}
+      <FlashSaleSection />
+
+      {/* Semua Kategori (Live Backend) */}
+      <View style={styles.section}>
+        <SectionHeading
+          label="Semua Kategori"
+          mark="商品"
+          subtitle="※ カテゴリ"
+          actionLabel="Cek"
+          action={() => router.navigate('/catalog')}
+        />
+        {categories.loading && !categories.data ? (
+          <Notice loading />
+        ) : categories.error && !categories.data ? (
+          <Notice message="Kategori belum dapat dimuat." retry={categories.reload} />
+        ) : categories.data?.length ? (
+          <View style={styles.categoryGrid}>
+            {categories.data.slice(0, 10).map((category) => (
+              <CategoryTile
+                key={category.id}
+                category={category}
+                onPress={() => router.push({ pathname: '/catalog', params: { category: category.id } })}
+              />
+            ))}
+          </View>
+        ) : (
+          <Notice message="Belum ada kategori." />
+        )}
+      </View>
+
+      {/* Produk Baru! (Live Backend) */}
+      <View style={styles.section}>
+        <SectionHeading
+          label="Produk Baru!"
+          mark="新着"
+          subtitle="※ ニューアライバル"
+          action={() => router.push({ pathname: '/catalog', params: { filter: 'new' } })}
+        />
+        {isNewLoading ? (
+          <Notice loading />
+        ) : !newList.length ? (
+          <Notice
+            message={arrivals.error ? 'Produk baru belum dapat dimuat.' : 'Belum ada produk baru.'}
+            retry={arrivals.reload}
+          />
+        ) : (
+          <Rail>
+            {newList.slice(0, 10).map((product) => (
+              <ProductTile
+                key={`new-${product.productId}`}
+                product={product}
+                fresh
+                badgeLabel="Baru"
+                width={tileWidth}
+                onQuickAdd={setQuickAddProduct}
+              />
+            ))}
+          </Rail>
+        )}
+      </View>
+
+      {/* Info Perubahan Harga (Mock) */}
+      <View style={styles.section}>
+        <SectionHeading label="Info Perubahan Harga" mark="価格" subtitle="※ かかく" />
+        <View style={styles.alertCard}>
+          <View style={common.between}>
+            <View style={common.row}>
+              <View style={styles.berlakuPill}>
+                <Text style={styles.berlakuText}>{PRICE_ALERT_MOCK.badgeText}</Text>
+              </View>
+              <Text style={common.meta}>{PRICE_ALERT_MOCK.validUntilLabel}</Text>
+            </View>
+            <View style={styles.mockPill}>
+              <Text style={styles.mockPillText}>Mock</Text>
+            </View>
+          </View>
+
+          <Text style={styles.alertTitle}>{PRICE_ALERT_MOCK.productName}</Text>
+
+          <View style={styles.alertPriceRow}>
+            <Text style={styles.alertPrice}>{rupiah(PRICE_ALERT_MOCK.promoPrice)}</Text>
+            <View style={styles.extraPill}>
+              <Text style={styles.extraPillText}>{PRICE_ALERT_MOCK.promoTag}</Text>
+            </View>
+            <Text style={styles.oldPrice}>{rupiah(PRICE_ALERT_MOCK.normalPrice)}</Text>
+            <View style={styles.trendPill}>
+              <Text style={styles.trendPillText}>{PRICE_ALERT_MOCK.trendNote}</Text>
+            </View>
+          </View>
+
+          <PriceAlertCountdown />
+
+          <View style={styles.alertFooter}>
+            <Text style={common.meta}>
+              {PRICE_ALERT_MOCK.quotaNotePrefix}{' '}
+              <Text style={{ color: c.text, fontWeight: '700' }}>{PRICE_ALERT_MOCK.remainingQuota}</Text>
+            </Text>
+          </View>
         </View>
       </View>
 
-      <StoreBanner />
-      <View style={styles.ribbon}><Icon name="pricetag" size={12} color="#FFE485" /><Text numberOfLines={1} style={styles.ribbonText}>Cek promo dan produk baru Tokyo GO!</Text></View>
-
-      {featured.loading && !featured.data
-        ? <Notice message="Memuat promo toko…" loading />
-        : featured.error && !featured.data
-          ? <Notice message="Promo belum dapat dimuat." retry={featured.reload} />
-          : <PromotionRail items={promos.slice(0, 12)} width={tileWidth} />}
-
+      {/* Terpopuler (Live Backend) */}
       <View style={styles.section}>
-        <SectionHeading label="Semua Kategori" mark="類" action={() => router.navigate('/catalog')} />
-        {categories.loading && !categories.data
-          ? <Notice loading />
-          : categories.error
-            ? <Notice message="Kategori belum dapat dimuat." retry={categories.reload} />
-            : categories.data?.length
-              ? <View style={styles.categoryGrid}>
-                {categories.data.slice(0, 10).map((category) => (
-                  <CategoryTile
-                    key={category.id} category={category}
-                    onPress={() => router.push({ pathname: '/catalog', params: { category: category.id } })}
-                  />
-                ))}
-              </View>
-              : <Notice message="Belum ada kategori." />}
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeading label="Produk Baru!" mark="新" action={() => router.push({ pathname: '/catalog', params: { filter: 'new' } })} />
-        {arrivals.loading && !arrivals.data
-          ? <Notice loading />
-          : arrivals.error
-            ? <Notice message="Produk baru belum dapat dimuat." retry={arrivals.reload} />
-            : arrivals.data?.length
-              ? <Rail>{arrivals.data.slice(0, 12).map((product) => <ProductTile key={product.productId} product={product} fresh width={tileWidth} />)}</Rail>
-              : <Notice message="Belum ada produk baru." />}
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeading label="Info Perubahan Harga" mark="価" />
-        {promos.length ? (
+        <SectionHeading
+          label="Terpopuler"
+          mark="人気"
+          subtitle="※ にんき"
+          action={() => router.navigate('/catalog')}
+        />
+        {isPopularLoading ? (
+          <Notice loading />
+        ) : !popularList.length ? (
+          <Notice
+            message={hotProducts.error ? 'Produk terpopuler belum dapat dimuat.' : 'Belum ada produk terpopuler.'}
+            retry={hotProducts.reload}
+          />
+        ) : (
           <Rail>
-            {promos.slice(0, 6).map((product) => {
-              const unit = displayUnit(product, true)!;
-              return (
-                <Pressable
-                  key={product.productId} accessibilityRole="button" style={styles.priceNote}
-                  onPress={() => router.push({ pathname: '/product/[id]', params: { id: product.productId, unit: unit.unit } })}
-                >
-                  <Text style={styles.priceTag}>HARGA PROMO</Text>
-                  <Text numberOfLines={2} style={common.label}>{product.productName} · {unit.unit}</Text>
-                  <View style={common.row}>
-                    <Text style={common.price}>{rupiah(unitPrice(unit))}</Text>
-                    <Text style={styles.oldPrice}>{rupiah(unit.sellPrice)}</Text>
-                  </View>
-                </Pressable>
-              );
-            })}
+            {popularList.slice(0, 10).map((product) => (
+              <ProductTile
+                key={`hot-${product.productId}`}
+                product={product}
+                badgeLabel="Terlaris"
+                width={tileWidth}
+                onQuickAdd={setQuickAddProduct}
+              />
+            ))}
           </Rail>
-        ) : <Notice message={featured.error ? 'Info harga belum dapat dimuat.' : 'Belum ada perubahan harga promo.'} />}
+        )}
       </View>
+
+      <QuickAddSheet
+        product={quickAddProduct}
+        returnTo="/"
+        onClose={() => setQuickAddProduct(null)}
+        onAdded={() => {
+          if (tokens) void cart.reload();
+        }}
+      />
     </Screen>
   );
 }
 
+function PriceAlertCountdown() {
+  const [seconds, setSeconds] = useState(PRICE_ALERT_MOCK.countdownSeconds);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const cd = splitCountdown(seconds);
+
+  return (
+    <View style={styles.alertTimerRow}>
+      <Text style={common.meta}>Berakhir dalam</Text>
+      <View style={styles.alertTimers}>
+        {[`${cd.days}H`, `${cd.hours}J`, `${cd.minutes}M`, `${cd.seconds}D`].map((val) => (
+          <View key={val} style={styles.alertTimerPill}>
+            <Text style={styles.alertTimerText}>{val}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  welcome: { backgroundColor: '#DDF2E6', borderWidth: 1, borderColor: '#A6D8B7', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
-  welcomeText: { color: '#23684A', fontSize: 10, fontWeight: '800' },
-  store: { backgroundColor: '#FFFBFA', borderWidth: 1, borderColor: '#EDD5D3', borderRadius: 10, padding: 10, gap: 8 },
-  storeTitle: { ...common.title, fontSize: 23 },
-  storeIcon: { borderRadius: 12, backgroundColor: '#E8EED9', padding: 8 },
-  refresh: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: c.mint },
-  shortcuts: { flexDirection: 'row', gap: 6 },
-  shortcut: { flex: 1, minHeight: 44, borderRadius: 7, backgroundColor: '#E9F9EF', alignItems: 'center', justifyContent: 'center', gap: 2 },
-  shortcutText: { color: c.forest, fontSize: 10, fontWeight: '800' },
-  ribbon: { backgroundColor: '#009B50', borderRadius: 6, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingVertical: 4 },
-  ribbonText: { flex: 1, color: '#FFFFFF', fontWeight: '800', fontSize: 10 },
-  section: { gap: 8 },
+  ticker: {
+    backgroundColor: c.mint,
+    borderWidth: 1,
+    borderColor: c.sageBorder,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  tickerText: { color: c.green, fontSize: 12 },
+  storeCard: {
+    backgroundColor: c.card,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+  },
+  storeHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  statusDot: { width: 10, height: 10, borderRadius: 5 },
+  storeTitle: { color: c.text, fontSize: 18, fontWeight: '700' },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: c.mint,
+    borderWidth: 1,
+    borderColor: c.sageBorder,
+  },
+  statusPillClosed: { backgroundColor: c.vermilionSoft, borderColor: c.vermilion },
+  statusPillText: { color: c.green, fontSize: 11, fontWeight: '700' },
+  statusPillTextClosed: { color: c.vermilionText },
+  storeThumb: { width: 48, height: 48, borderRadius: 12, borderWidth: 1, borderColor: c.border },
+  refreshBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: c.page,
+    borderWidth: 1,
+    borderColor: c.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipRow: { flexDirection: 'row', gap: 8 },
+  chip: {
+    flex: 1,
+    backgroundColor: c.page,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    gap: 2,
+  },
+  chipTop: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  chipLabel: { color: c.muted, fontSize: 11, fontWeight: '700' },
+  chipValue: { color: c.green, fontSize: 13, fontWeight: '700' },
+  storeFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+    gap: 8,
+  },
+  sessionSummary: { flex: 1, color: c.muted, fontSize: 12 },
+  hoursToggle: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  hoursToggleText: { color: c.green, fontSize: 12, fontWeight: '600' },
+  hoursPanel: {
+    backgroundColor: c.page,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: 10,
+  },
+  section: { gap: 12 },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap' },
-  priceNote: { width: 226, backgroundColor: '#FFFFFF', borderRadius: 10, borderColor: '#B2E1C1', borderWidth: 1, padding: 10, gap: 6 },
-  priceTag: { alignSelf: 'flex-start', color: '#A32731', fontSize: 10, fontWeight: '900', backgroundColor: '#FFF1EF', paddingVertical: 3, paddingHorizontal: 6, borderRadius: 9 },
-  oldPrice: { color: c.muted, fontSize: 11, textDecorationLine: 'line-through' },
+  alertCard: {
+    backgroundColor: c.card,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 16,
+    padding: 16,
+    gap: 10,
+  },
+  berlakuPill: { backgroundColor: c.vermilion, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
+  berlakuText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  mockPill: { backgroundColor: c.vermilionSoft, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  mockPillText: { color: c.vermilionText, fontSize: 10, fontWeight: '700' },
+  alertTitle: { color: c.text, fontSize: 15, fontWeight: '600' },
+  alertPriceRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  alertPrice: { color: c.green, fontSize: 18, fontWeight: '700' },
+  extraPill: {
+    backgroundColor: c.mint,
+    borderWidth: 1,
+    borderColor: c.sageBorder,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  extraPillText: { color: c.green, fontSize: 11, fontWeight: '700' },
+  oldPrice: { color: c.muted, fontSize: 12, textDecorationLine: 'line-through' },
+  trendPill: { backgroundColor: c.vermilionSoft, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
+  trendPillText: { color: c.vermilionText, fontSize: 11, fontWeight: '700' },
+  alertTimerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  alertTimers: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  alertTimerPill: { backgroundColor: c.green, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3 },
+  alertTimerText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  alertFooter: { paddingTop: 8, borderTopWidth: 1, borderTopColor: c.border },
 });

@@ -15,15 +15,30 @@ const sessionKey = 'tokyogo.customer.session';
 const encode = encodeURIComponent;
 
 export type Tokens = { accessToken: string; refreshToken: string };
-export type Unit = { id?: string; unit: string; sellPrice: number; discountPrice?: number | null; status?: string };
+export type Unit = {
+  id?: string;
+  unit: string;
+  convertQuantity?: number;
+  sellPrice: number;
+  discountPrice?: number | null;
+  status?: string;
+};
 export type Product = {
-  productId: string; productName: string; category: string; status: string; url?: string; unitList: Unit[];
+  productId: string;
+  productName: string;
+  category: string;
+  status: string;
+  url?: string;
+  isHot?: boolean;
+  unitList: Unit[];
 };
 export type ProductDetail = {
-  id: string; name: string; description?: string; stock?: number; brand?: string;
-  category?: string; status?: string; unitList: Unit[]; imageList: { url: string; isPrimary: boolean }[];
+  id: string; name: string; description?: string; stock?: number; brand?: string; baseWeight?: number;
+  category?: string; status?: string; unitList: (Unit & { convertUnit?: number })[];
+  imageList: { url: string; isPrimary: boolean }[];
 };
 export type Category = { id: string; categoryName: string; imageUrl?: string };
+export type SubCategory = { id: string; subCategory: string };
 export type CartItem = {
   cartDetailId: string; productId: string; productName: string; productUnit: string;
   quantity: number; price: number; subTotal: number; productUrl?: string;
@@ -51,7 +66,7 @@ export type Payment = {
   selectedChannel?: Channel; availableChannels: Channel[]; proofImageUrl?: string; proofUploadedAt?: string;
   requiresProof?: boolean; rejectionReason?: string; secondsRemaining: number;
 };
-type Page<T> = { items: T[]; total_pages: number };
+type Page<T> = { items: T[]; total_pages: number; total_items?: number };
 type Listener = (session: Tokens | null) => void;
 
 export class ApiError extends Error {
@@ -213,11 +228,35 @@ async function loadPaymentProof(paymentId: string) {
 export const shop = {
   featured: () => request<Product[]>(productUrl),
   arrivals: () => request<Product[]>(productUrl + '/arrival'),
+  hot: () => request<Product[]>(productUrl + '/hot').catch((cause) => {
+    if (cause instanceof ApiError && cause.status === 404) return [] as Product[];
+    throw cause;
+  }),
+  newProducts: () => request<Product[]>(productUrl + '/new').catch((cause) => {
+    if (cause instanceof ApiError && cause.status === 404) return [] as Product[];
+    throw cause;
+  }),
   categories: () => request<Category[]>(base.products + group + '/category/list-category'),
-  catalog: (currentPage: number, search?: string, categoryParentId?: string) =>
+  subcategories: (parentId: string) =>
+    request<SubCategory[]>(base.products + group + '/category/list-subcategory/' + encode(parentId)).catch((cause) => {
+      if (cause instanceof ApiError && cause.status === 404) return [] as SubCategory[];
+      throw cause;
+    }),
+  catalog: (
+    currentPage: number,
+    search?: string,
+    categoryParentId?: string,
+    subCategoryId?: string,
+    sortBy = 'name',
+    sortOrder = 'ASC',
+  ) =>
     request<Page<Product>>(productUrl + '/list', post({
-      currentPage, pageSize: 24, sortBy: 'name', sortOrder: 'ASC',
-      requestDto: { categoryParentId: categoryParentId || null, subCategoryId: null, search: search || null },
+      currentPage, pageSize: 24, sortBy, sortOrder,
+      requestDto: {
+        categoryParentId: categoryParentId || null,
+        subCategoryId: subCategoryId || null,
+        search: search || null,
+      },
     })),
   product: (id: string) => request<ProductDetail>(productUrl + '/detail/' + encode(id)),
   requestOtp: (phoneNumber: string) => request(base.users + '/tokyo/request-otp', post({ phoneNumber })),

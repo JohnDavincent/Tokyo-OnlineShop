@@ -81,6 +81,9 @@ services:
       SERVER_PORT: 5100
       SPRING_APPLICATION_NAME: user-services
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      SUPABASE_OTP_CHANNEL: ${SUPABASE_OTP_CHANNEL:-sms}
     ports:
       - "127.0.0.1:5100:5100"
     depends_on: *backend-dependencies

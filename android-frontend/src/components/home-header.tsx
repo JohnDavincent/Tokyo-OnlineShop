@@ -22,11 +22,11 @@ const BRANCHES = [
   ['M98 118C88 124 80 125 70 124', 2],
 ] as const;
 
-function SakuraBranch() {
+export function SakuraBranch({ width = 160, top = 86 }: { width?: number; top?: number }) {
   return (
-    <Svg width={160} height={181} viewBox="0 0 190 215" style={styles.sakura} pointerEvents="none">
-      {BRANCHES.map(([path, width]) => (
-        <Path key={path} d={path} fill="none" stroke="#6E4A44" strokeWidth={width} strokeLinecap="round" />
+    <Svg width={width} height={Math.round(width * 215 / 190)} viewBox="0 0 190 215" style={[styles.sakura, { top }]} pointerEvents="none">
+      {BRANCHES.map(([path, stroke]) => (
+        <Path key={path} d={path} fill="none" stroke="#6E4A44" strokeWidth={stroke} strokeLinecap="round" />
       ))}
       {BLOSSOMS.map((transform) => (
         <G key={transform} transform={transform}>
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: d.bandLine,
   },
-  sakura: { position: 'absolute', right: 0, top: 86 },
+  sakura: { position: 'absolute', right: 0 },
   rod: { height: 9, backgroundColor: '#4A332F' },
   noren: { flexDirection: 'row', alignItems: 'flex-start', gap: 3, paddingHorizontal: 10 },
   panel: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.green, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },

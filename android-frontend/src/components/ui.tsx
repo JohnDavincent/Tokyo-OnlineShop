@@ -178,7 +178,7 @@ export function SignInRequired({ returnTo }: { returnTo?: string }) {
     <View style={common.card}>
       <Text style={common.label}>Masuk ke akun Tokyo GO!</Text>
       <Text style={common.meta}>Masuk untuk melihat keranjang dan pesanan Anda.</Text>
-      <Button title="Masuk" onPress={() => router.push({ pathname: '/account', params: { returnTo } })} />
+      <Button title="Masuk" onPress={() => router.push({ pathname: '/login', params: { returnTo } })} />
     </View>
   );
 }

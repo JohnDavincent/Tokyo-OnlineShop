@@ -36,7 +36,7 @@ export default function QuickAddSheet({
 }: QuickAddSheetProps) {
   const { tokens, ready } = useSession();
   if (!product || !ready) return null;
-  // Guests sign in first; the quantity sheet then takes this one's place.
+  // Guests are sent to the sign-in pages first.
   if (!tokens) return <LoginSheet returnTo={returnTo} onClose={onClose} />;
   return (
     <QuickAddSheetContent

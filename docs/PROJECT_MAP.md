@@ -20,7 +20,7 @@ Tokyo GO is an online retail/grocery platform supporting **multi-unit product pr
 ### End-to-End Main User Flows
 
 1. **Registration, Login & Session Handling**
-   - **Register:** `POST /tokyo/request-otp` (6-digit BCrypt-hashed OTP, 3-min TTL, logged via `LoggingOtpSender`) -> `POST /tokyo/verify-otp` (max 3 attempts) -> `POST /tokyo/register` (creates `UserEntity` with BCrypt PIN hash).
+   - **Register:** `POST /tokyo/request-otp` (3-min TTL; sent by Supabase Auth via `SupabaseOtpClient` when `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are set, otherwise a BCrypt-hashed code logged via `LoggingOtpSender`) -> `POST /tokyo/verify-otp` (max 3 attempts) -> `POST /tokyo/register` (creates `UserEntity` with BCrypt PIN hash).
    - **Login:** `POST /tokyo/api-auth/login` (phone + 6-digit PIN) -> returns `accessToken` (30 min, HMAC-SHA JWT) + `refreshToken` (7 days, SHA-256 hashed in `refresh_token`). FE follows with `GET /tokyo/api-auth/me` and caches profile in `sessionStorage["user"]`.
    - **Refresh / Logout:** `authFetch.ts` automatically deduplicates refresh on `401`/`403` via `POST /tokyo/api-auth/refresh` (rotates token) and retries once. Logout calls `POST /tokyo/api-auth/delete` and clears storage.
    - **Admin Auth:** `POST /tokyo/group/ad-min/login` (email + password) -> returns `accessToken` only (no refresh token). `adminFetch.ts` clears storage on `401`/`403`.

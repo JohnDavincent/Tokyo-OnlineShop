@@ -23,6 +23,10 @@ spring:
     show-sql: true
 
 app:
+  supabase:
+    url: ${SUPABASE_URL:}
+    publishable-key: ${SUPABASE_PUBLISHABLE_KEY:}
+    otp-channel: ${SUPABASE_OTP_CHANNEL:sms}
   security:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
   jwt:

@@ -25,6 +25,8 @@ public class GetProductDetailResponse {
     private String category;
     private String subCategory;
     private String description;
+    private String groupSlug;
+    private String variantName;
     private List<CreateImageResponse> imageList;
     private List<CreateUnitResponse> unitList;
 

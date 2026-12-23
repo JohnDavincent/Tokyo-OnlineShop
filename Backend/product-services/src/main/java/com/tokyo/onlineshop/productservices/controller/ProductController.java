@@ -117,6 +117,24 @@ public class ProductController {
     }
 
     @Operation(
+            summary = "Get product variants",
+            description = "### Section: Product\n" +
+                    "**Request:** Retrieve every variant in a product group by the group's slug (`groupSlug` in product detail).\n" +
+                    "**Response:** Returns a BaseResponse containing a list of ProductVariantCard."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Product variants retrieved successfully",
+                    content = @Content(schema = @Schema(implementation = BaseResponse.class))),
+            @ApiResponse(responseCode = "404", description = "No variants found")
+    })
+    @GetMapping("/{slug}/variants")
+    public ResponseEntity<BaseResponse> getProductVariants(
+            @Parameter(description = "Product group slug", example = "oreo", required = true)
+            @PathVariable String slug) {
+        return ResponseEntity.ok(productService.getProductVariants(slug));
+    }
+
+    @Operation(
             summary = "Get products by category",
             description = "### Section: Product\n" +
                     "**Request:** Retrieve paginated products belonging to a specific category.\n" +

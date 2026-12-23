@@ -17,6 +17,8 @@ public interface ProductImageRepository extends JpaRepository<ProductImage, UUID
             SELECT pi.url
             FROM ProductImage pi
             WHERE pi.product.id = :productId
+            ORDER BY pi.isPrimary DESC NULLS LAST
+            LIMIT 1
             """
     )
     String getUrl(UUID productId);

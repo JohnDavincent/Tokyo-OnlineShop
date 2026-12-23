@@ -18,6 +18,7 @@ public interface ProductService {
     BaseResponse getProductListFeatured();
     BaseResponse getLastArrivalProductList();
     BaseResponse getProductDetail(UUID id);
+    BaseResponse getProductVariants(String slug);
     BaseResponse getProductByCategory(UUID categoryId, int page, int size);
     BaseResponse getProductList(RequestProductListDto request);
     //BaseResponse getProductSaleList(FlashSaleListRequest request);

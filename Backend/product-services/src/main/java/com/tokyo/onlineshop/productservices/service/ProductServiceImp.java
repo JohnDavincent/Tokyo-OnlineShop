@@ -34,6 +34,7 @@ public class ProductServiceImp implements ProductService {
 
     private final ProductRepository productRepository;
     private final BrandRepository brandRepository;
+    private final ProductGroupRepository productGroupRepository;
     private final ProductFlashSaleRepository productFlashSaleRepository;
     private final CategoryRepository categoryRepository;
     private final ProductUnitRepository productUnitRepository;
@@ -65,6 +66,7 @@ public class ProductServiceImp implements ProductService {
 
         createProduct.setCategory(validated.subCategory());
         validated.subCategory().addProduct(createProduct);
+        applyVariant(createProduct, request);
 
         productRepository.save(createProduct);
 
@@ -98,6 +100,7 @@ public class ProductServiceImp implements ProductService {
         product.setDescription(request.getDescription());
         product.setBrand(validated.brand());
         product.setCategory(validated.subCategory());
+        applyVariant(product, request);
 
         productRepository.save(product);
 
@@ -117,6 +120,25 @@ public class ProductServiceImp implements ProductService {
                 .message("Product updated successfully")
                 .data(buildProductResponse(product, validated))
                 .build();
+    }
+
+    private void applyVariant(Product product, CreateProductRequest request) {
+        if (request.getVariantName() != null) {
+            String variantName = request.getVariantName().strip();
+            product.setVariantName(variantName.isEmpty() ? null : variantName);
+        }
+        if (request.getGroupName() == null) {
+            return;
+        }
+        String groupName = request.getGroupName().strip();
+        if (groupName.isEmpty()) {
+            product.setProductGroup(null);
+            return;
+        }
+        String slug = groupName.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "-");
+        product.setProductGroup(productGroupRepository.findBySlug(slug)
+                .orElseGet(() -> productGroupRepository.save(
+                        ProductGroup.builder().name(groupName).slug(slug).build())));
     }
 
     private ValidatedProductRequest validateProductRequest(CreateProductRequest request,
@@ -281,6 +303,8 @@ public class ProductServiceImp implements ProductService {
                 .sku(existProduct.getSku())
                 .stock(existProduct.getStock())
                 .description(existProduct.getDescription())
+                .groupSlug(existProduct.getProductGroup() != null ? existProduct.getProductGroup().getSlug() : null)
+                .variantName(existProduct.getVariantName())
                 .baseWeight(existProduct.getBaseWeightUnit())
                 .status(existProduct.getStatus())
                 .category(productCategory.getName())
@@ -310,6 +334,21 @@ public class ProductServiceImp implements ProductService {
                 .status(HttpStatus.OK.value())
                 .code(HttpStatus.OK)
                 .message("Product detail retrieved successfully")
+                .data(data)
+                .build();
+    }
+
+    @Override
+    public BaseResponse getProductVariants(String slug) {
+        List<ProductVariantCard> data = productRepository.findVariantsByGroupSlug(slug);
+        if (data.isEmpty()) {
+            throw new NotFoundException("No variants found");
+        }
+
+        return BaseResponse.builder()
+                .status(HttpStatus.OK.value())
+                .code(HttpStatus.OK)
+                .message("Product variants retrieved successfully")
                 .data(data)
                 .build();
     }

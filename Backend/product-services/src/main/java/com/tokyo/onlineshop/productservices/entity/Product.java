@@ -76,6 +76,13 @@ public class Product extends BaseEntity {
     @JoinColumn(name = "brands_id")
     private Brand brand;
 
+    @ManyToOne
+    @JoinColumn(name = "product_group_id")
+    private ProductGroup productGroup;
+
+    @Column(name = "variant_name")
+    private String variantName;
+
     @Builder.Default
     @Column(name = "is_flash_sale")
     private Boolean isFlashSale = false;

@@ -43,4 +43,11 @@ public class CreateProductRequest {
 
     private List<String> altTexts;
 
+    // On update: null keeps the current value, blank clears it.
+    @Size(max = 255)
+    private String groupName;
+
+    @Size(max = 255)
+    private String variantName;
+
 }

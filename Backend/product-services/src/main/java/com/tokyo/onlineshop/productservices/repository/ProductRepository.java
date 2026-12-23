@@ -1,6 +1,7 @@
 package com.tokyo.onlineshop.productservices.repository;
 
 import com.tokyo.common.ProductionStatus;
+import com.tokyo.onlineshop.productservices.dto.ProductVariantCard;
 import com.tokyo.onlineshop.productservices.entity.Product;
 import com.tokyo.onlineshop.productservices.projection.ProductCardProjection;
 import org.springframework.data.domain.Page;
@@ -113,6 +114,17 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
     List<Product> findExpiredNewProducts(
             @Param("status") ProductionStatus status,
             @Param("cutoff") LocalDateTime cutoff);
+
+    @Query("""
+            SELECT new com.tokyo.onlineshop.productservices.dto.ProductVariantCard(
+                p.id, p.name, p.variantName, p.description, p.status, i.url, i.altText)
+            FROM Product p
+            LEFT JOIN p.productImageList i ON i.isPrimary = true
+            WHERE p.productGroup.slug = :slug
+              AND p.status <> com.tokyo.common.ProductionStatus.REMOVED
+            ORDER BY p.variantName, p.name
+            """)
+    List<ProductVariantCard> findVariantsByGroupSlug(@Param("slug") String slug);
 
     @Modifying
     @Query("""

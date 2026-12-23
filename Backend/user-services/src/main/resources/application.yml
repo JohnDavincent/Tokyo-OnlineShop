@@ -1,11 +1,11 @@
 server:
   port: 5100
-  name: user-services
-
 
 spring:
+  application:
+    name: user-services
   datasource:
-    url: jdbc:postgresql://aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres
+    url: ${DB_URL:jdbc:postgresql://aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require}
     username: postgres.wgdwwibyjiewwhiwuwme
     password: TokyoGuntungOnline290705
     driver-class-name: org.postgresql.Driver
@@ -24,7 +24,7 @@ spring:
 
 app:
   security:
-    allowed-origins: http://localhost:5000,http://127.0.0.1:5000
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
   jwt:
     secret : "x9FvQ2@lZ7mP#kR1sT8wY!bC3dE6uH$jN0aG%rL5oI^qXz&V4nWp*UeKf+M=cD~hB2JtS8yA1"
     access-token :

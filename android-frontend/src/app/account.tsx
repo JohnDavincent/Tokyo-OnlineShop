@@ -9,10 +9,10 @@ import { useSession } from '../lib/session';
 type Stage = 'login' | 'register' | 'verify';
 
 export default function Account() {
-  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
+  const { returnTo, stage: initialStage } = useLocalSearchParams<{ returnTo?: string; stage?: string }>();
   const { tokens, ready } = useSession();
   const profile = useData(shop.profile, !!tokens);
-  const [stage, setStage] = useState<Stage>('login');
+  const [stage, setStage] = useState<Stage>(initialStage === 'register' ? 'register' : 'login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');

@@ -7,7 +7,9 @@ export function purchaseQuantity(value: string) {
   return Math.max(1, Math.min(MAX_QUANTITY, Number(value) || 1));
 }
 
-export function PurchaseQuantity({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function PurchaseQuantity({ value, onChange, large = false }: {
+  value: string; onChange: (value: string) => void; large?: boolean;
+}) {
   const quantity = purchaseQuantity(value);
   const canDecrease = quantity > 1;
   const canIncrease = quantity < MAX_QUANTITY;
@@ -20,7 +22,7 @@ export function PurchaseQuantity({ value, onChange }: { value: string; onChange:
         accessibilityState={{ disabled: !canDecrease }}
         disabled={!canDecrease}
         onPress={() => onChange(String(quantity - 1))}
-        style={[styles.button, !canDecrease && styles.disabled]}
+        style={[styles.button, large && styles.buttonLarge, !canDecrease && styles.disabled]}
       >
         <Icon name="remove" color={c.text} />
       </Pressable>
@@ -31,7 +33,7 @@ export function PurchaseQuantity({ value, onChange }: { value: string; onChange:
         onBlur={() => onChange(String(quantity))}
         keyboardType="number-pad"
         maxLength={3}
-        style={styles.input}
+        style={[styles.input, large && styles.inputLarge]}
       />
       <Pressable
         accessibilityRole="button"
@@ -39,7 +41,7 @@ export function PurchaseQuantity({ value, onChange }: { value: string; onChange:
         accessibilityState={{ disabled: !canIncrease }}
         disabled={!canIncrease}
         onPress={() => onChange(String(quantity + 1))}
-        style={[styles.button, !canIncrease && styles.disabled]}
+        style={[styles.button, large && styles.buttonLarge, !canIncrease && styles.disabled]}
       >
         <Icon name="add" color={c.text} />
       </Pressable>
@@ -73,5 +75,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
+  buttonLarge: { width: 52, height: 52, borderColor: '#D5DED8' },
+  inputLarge: { height: 52, borderWidth: 0, backgroundColor: 'transparent', fontSize: 22 },
   disabled: { opacity: 0.45 },
 });

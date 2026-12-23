@@ -29,11 +29,11 @@ const SORT_MODES: SortMode[] = ['Terlaris', 'Termurah', 'Grosir', 'Nama A-Z'];
 const SPECIAL_BUY_AGAIN = '__BUY_AGAIN__';
 
 export default function CatalogRoute() {
-  const { category, filter } = useLocalSearchParams<{ category?: string; filter?: string }>();
-  return <Catalog key={(category ?? '') + ':' + (filter ?? '')} initialCategory={category} filter={filter} />;
+  const { category, filter, q } = useLocalSearchParams<{ category?: string; filter?: string; q?: string }>();
+  return <Catalog key={[category, filter, q].join(':')} initialCategory={category} filter={filter} initialKeyword={q} />;
 }
 
-function Catalog({ initialCategory, filter }: { initialCategory?: string; filter?: string }) {
+function Catalog({ initialCategory, filter, initialKeyword = '' }: { initialCategory?: string; filter?: string; initialKeyword?: string }) {
   const { tokens } = useSession();
 
   // Active filters & UI states
@@ -41,8 +41,8 @@ function Catalog({ initialCategory, filter }: { initialCategory?: string; filter
     filter ? '' : initialCategory ?? '',
   );
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>('');
-  const [input, setInput] = useState('');
-  const [keyword, setKeyword] = useState('');
+  const [input, setInput] = useState(initialKeyword);
+  const [keyword, setKeyword] = useState(initialKeyword);
   const [page, setPage] = useState(0);
   const [sortIndex, setSortIndex] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(true);

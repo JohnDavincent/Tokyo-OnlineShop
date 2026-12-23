@@ -5,8 +5,14 @@ spring:
   application:
     name: product-services
 
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 5MB
+      max-request-size: 20MB
+
   datasource:
-    url: jdbc:postgresql://aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres
+    url: ${DB_URL:jdbc:postgresql://aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require}
     username: postgres.wgdwwibyjiewwhiwuwme
     password: TokyoGuntungOnline290705
     driver-class-name: org.postgresql.Driver
@@ -26,6 +32,13 @@ app:
   jwt:
     secret: "x9FvQ2@lZ7mP#kR1sT8wY!bC3dE6uH$jN0aG%rL5oI^qXz&V4nWp*UeKf+M=cD~hB2JtS8yA1"
   upload:
-    dir-mac: /Users/appfuxion/Documents/GitHub/Tokyo-OnlineShop/Frontend/tokyogo-frontend/public
-    dir-pc: /Users/appfuxion/Documents/GitHub/Tokyo-OnlineShop/Frontend/tokyogo-frontend/public
+    dir-mac: ${UPLOAD_DIR:/Users/appfuxion/Documents/GitHub/Tokyo-OnlineShop/Frontend/tokyogo-frontend/public}
+    dir-pc: ${UPLOAD_DIR:/Users/appfuxion/Documents/GitHub/Tokyo-OnlineShop/Frontend/tokyogo-frontend/public}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
 

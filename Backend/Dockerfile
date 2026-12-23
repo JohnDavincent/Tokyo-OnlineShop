@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1
-# All services share this build stage, including the common library.
 FROM eclipse-temurin:21-jdk-jammy AS build
+ARG SERVICE=user-services
 WORKDIR /workspace
-COPY . .
+COPY mvnw .
+COPY .mvn .mvn
 RUN sed -i 's/\r$//' mvnw && chmod +x mvnw
-RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -DskipTests package
+COPY . .
+RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -DskipTests -pl ${SERVICE} -am package
 
 FROM eclipse-temurin:21-jre-jammy AS runtime
 ARG SERVICE=user-services

@@ -12,7 +12,7 @@ spring:
     name: payment-services
 
   datasource:
-    url: jdbc:postgresql://aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres
+    url: ${DB_URL:jdbc:postgresql://aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require}
     username: postgres.wgdwwibyjiewwhiwuwme
     password: TokyoGuntungOnline290705
     driver-class-name: org.postgresql.Driver
@@ -33,7 +33,7 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
@@ -58,6 +58,8 @@ app:
     expiry-minutes: 30
     # How often the expiry sweep runs.
     expiry-scan-ms: 60000
+    proof-upload-dir: ${PAYMENT_PROOF_UPLOAD_DIR:./uploads/payment-proofs}
+    proof-max-size-bytes: 2097152
     channels:
       - code: BNI
         method: BANK_TRANSFER
@@ -92,6 +94,13 @@ app:
         method: TOKYO_POINT
         label: Tokyo Point
         instruction: "Bayar lunas pakai saldo Tokyo Point."
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
 
 logging:
   level:

@@ -1,4 +1,5 @@
-# Local development. All paths are relative to this infra directory.
+# Local development using Supabase PostgreSQL + local Kafka/Eureka/Microservices.
+# All paths are relative to this infra directory.
 x-java-service: &java-service
   build:
     context: ../Backend
@@ -8,53 +9,22 @@ x-java-service: &java-service
   mem_limit: 768m
 
 x-backend-environment: &backend-environment
-  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-tokyo_db}
-  SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-admin}
-  SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-tokyo-local-password}
+  SPRING_DATASOURCE_URL: ${SUPABASE_JDBC_URL:?Set SUPABASE_JDBC_URL in infra/.env}
+  SPRING_DATASOURCE_USERNAME: ${SUPABASE_DB_USER:?Set SUPABASE_DB_USER in infra/.env}
+  SPRING_DATASOURCE_PASSWORD: ${SUPABASE_DB_PASSWORD:?Set SUPABASE_DB_PASSWORD in infra/.env}
+  SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: 0
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: 3
+  SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-validate}
+  SPRING_SQL_INIT_MODE: ${SPRING_SQL_INIT_MODE:-never}
   APP_JWT_SECRET: ${APP_JWT_SECRET:-tokyogo-local-development-jwt-secret-change-me-0123456789-abcdefghijk}
   # Preserve the case-sensitive defaultZone map key when binding Eureka config.
   SPRING_APPLICATION_JSON: '{"eureka":{"client":{"serviceUrl":{"defaultZone":"http://discovery-server:8761/eureka/"}},"instance":{"preferIpAddress":true}}}'
 
 x-backend-dependencies: &backend-dependencies
-  db-init:
-    condition: service_completed_successfully
   discovery-server:
     condition: service_healthy
 
 services:
-  postgres:
-    image: postgres:16
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tokyo-local-password}
-      POSTGRES_DB: ${POSTGRES_DB:-tokyo_db}
-    ports:
-      - "127.0.0.1:5433:5432"
-    volumes:
-      - pgdata_dev:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    restart: unless-stopped
-
-  # Runs on existing local databases too; no need to delete a volume for schemas.
-  db-init:
-    image: postgres:16
-    environment:
-      PGHOST: postgres
-      PGUSER: ${POSTGRES_USER:-admin}
-      PGPASSWORD: ${POSTGRES_PASSWORD:-tokyo-local-password}
-      PGDATABASE: ${POSTGRES_DB:-tokyo_db}
-    volumes:
-      - ./init-schemas.sql:/init-schemas.sql:ro
-    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/init-schemas.sql"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: "no"
-
   kafka:
     image: apache/kafka:3.9.0
     ports:
@@ -90,6 +60,7 @@ services:
     <<: *java-service
     build:
       context: ../Backend
+      dockerfile: Dockerfile
       args:
         SERVICE: discovery-server
     environment:
@@ -102,13 +73,14 @@ services:
     <<: *java-service
     build:
       context: ../Backend
+      dockerfile: Dockerfile
       args:
         SERVICE: user-services
     environment:
       <<: *backend-environment
       SERVER_PORT: 5100
       SPRING_APPLICATION_NAME: user-services
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
     ports:
       - "127.0.0.1:5100:5100"
     depends_on: *backend-dependencies
@@ -117,12 +89,13 @@ services:
     <<: *java-service
     build:
       context: ../Backend
+      dockerfile: Dockerfile
       args:
         SERVICE: product-services
     environment:
       <<: *backend-environment
       SERVER_PORT: 5001
-      APP_UPLOAD_DIRPC: /app/uploads
+      APP_UPLOAD_DIR_PC: /app/uploads
     ports:
       - "127.0.0.1:5001:5001"
     volumes:
@@ -133,6 +106,7 @@ services:
     <<: *java-service
     build:
       context: ../Backend
+      dockerfile: Dockerfile
       args:
         SERVICE: cart-services
     environment:
@@ -150,6 +124,7 @@ services:
     <<: *java-service
     build:
       context: ../Backend
+      dockerfile: Dockerfile
       args:
         SERVICE: transaction-services
     environment:
@@ -176,12 +151,13 @@ services:
     <<: *java-service
     build:
       context: ../Backend
+      dockerfile: Dockerfile
       args:
         SERVICE: payment-services
     environment:
       <<: *backend-environment
       SERVER_PORT: 5101
-      APP_PAYMENT_PROOFUPLOADDIR: /app/uploads/payment-proofs
+      APP_PAYMENT_PROOF_UPLOAD_DIR: /app/uploads/payment-proofs
       SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:19092
     ports:
       - "127.0.0.1:5101:5101"
@@ -193,8 +169,6 @@ services:
         condition: service_healthy
 
 volumes:
-  # Separate development data; old pgdata/kafkadata volumes are left intact.
-  pgdata_dev:
   kafkadata_dev:
   product_uploads:
   payment_proofs:

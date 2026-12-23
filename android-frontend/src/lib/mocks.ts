@@ -35,12 +35,15 @@ export const ANNOUNCEMENT_MOCK =
 
 export const STORE_STATUS_MOCK = {
   storeName: 'Tokyo GO!',
-  openHour: 8,
-  closeHour: 17,
-  closeLabel: '17.00',
+  openHour: 7,
+  closeHour: 21,
+  openLabel: '07.00',
+  closeLabel: '21.00',
+  address: 'Jl. Yos Sudarso Pelantar 1, Sei Guntung',
+  whatsappLabel: '0821 3397 8145',
+  whatsappNumber: '6282133978145',
   hoursDetail:
-    'Senin – Minggu: 08.00 – 17.00 WIB • Pengiriman grosir diproses di hari yang sama sebelum 15.00 WIB.',
-  storefrontImage: require('../../assets/stitch/storefront_icon.jpg') as ImageSourcePropType,
+    'Senin – Minggu: 07.00 – 21.00 WIB • Pengiriman grosir diproses di hari yang sama sebelum 15.00 WIB.',
 };
 
 export const PROMO_BANNERS_MOCK: PromoBannerMock[] = [

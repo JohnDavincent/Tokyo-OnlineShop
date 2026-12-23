@@ -6,7 +6,7 @@ spring:
     name: cart-services
 
   datasource:
-    url: jdbc:postgresql://aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres
+    url: ${DB_URL:jdbc:postgresql://aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require}
     username: postgres.wgdwwibyjiewwhiwuwme
     password: TokyoGuntungOnline290705
     driver-class-name: org.postgresql.Driver
@@ -27,9 +27,13 @@ app:
   jwt:
     secret: "x9FvQ2@lZ7mP#kR1sT8wY!bC3dE6uH$jN0aG%rL5oI^qXz&V4nWp*UeKf+M=cD~hB2JtS8yA1"
 
+services:
+  product:
+    url: ${PRODUCT_SERVICE_URL:http://localhost:5001}
+
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
   instance:
     prefer-ip-address: true

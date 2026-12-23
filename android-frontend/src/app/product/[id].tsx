@@ -1,6 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import AddedSheet from '../../components/AddedSheet';
+import LoginSheet from '../../components/LoginSheet';
 import { PurchaseQuantity, purchaseQuantity } from '../../components/PurchaseQuantity';
 import { c, common, Icon, Notice, Screen, StoreImage } from '../../components/ui';
 import { shop } from '../../lib/api';
@@ -21,6 +23,8 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
   const [selected, setSelected] = useState<string>();
   const [qtyText, setQtyText] = useState('1');
   const [busy, setBusy] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
+  const [added, setAdded] = useState<{ amount: string; total: number }>();
   const [wishlisted, setWishlisted] = useState(false);
   const detail = product.data;
   const units = (detail?.unitList ?? []).filter((unit) => unit.id && sellable(unit));
@@ -38,17 +42,14 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
   async function add() {
     if (busy || !unit?.id) return;
     if (!tokens) {
-      router.push({ pathname: '/account', params: { returnTo: '/product/' + id } });
+      setShowLogin(true);
       return;
     }
     setBusy(true);
     try {
       await shop.add(id, unit.id, quantity);
       void cart.reload();
-      Alert.alert('Ditambahkan ke keranjang', `${quantity} ${unitLabel} • ${detail?.name}`, [
-        { text: 'Lanjut belanja', style: 'cancel' },
-        { text: 'Buka keranjang', onPress: () => router.navigate('/cart') },
-      ]);
+      setAdded({ amount: `${quantity} ${unitLabel}`, total: unitPrice(unit) * quantity });
     } catch (cause) {
       Alert.alert('Gagal menambah barang', cause instanceof Error ? cause.message : 'Coba kembali.');
     } finally {
@@ -170,6 +171,10 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
             )}
           </>
         )}
+      {added && (
+        <AddedSheet name={detail?.name ?? ''} image={images[0]} {...added} onClose={() => setAdded(undefined)} />
+      )}
+      {showLogin && <LoginSheet returnTo={'/product/' + id} onClose={() => setShowLogin(false)} />}
     </Screen>
   );
 }

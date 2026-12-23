@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/alata": "^0.4.1",
+    "@expo-google-fonts/kaisei-tokumin": "^0.4.2",
+    "@expo-google-fonts/nunito": "^0.4.2",
+    "@expo-google-fonts/shippori-mincho-b1": "^0.4.1",
     "@expo/vector-icons": "^15.0.2",
     "@types/node": "^26.6.12",
     "base64-js": "^1.5.1",
@@ -25,6 +29,7 @@
     "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
+    "react-native-svg": "15.15.4",
     "react-native-worklets": "0.10.1"
   },
   "devDependencies": {

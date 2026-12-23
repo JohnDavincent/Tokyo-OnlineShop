@@ -7,8 +7,8 @@ import { Text } from '../components/home-text';
 import PinPad from '../components/PinPad';
 import { shop, signIn } from '../lib/api';
 
-// 'verified' and 'registered' remember finished calls, so a retry does not reuse the OTP.
-type Stage = 'form' | 'code' | 'verified' | 'registered' | 'done';
+// 'registered' means the account exists but the automatic sign-in failed.
+type Stage = 'form' | 'registered' | 'done';
 
 export default function Register() {
   const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
@@ -16,7 +16,6 @@ export default function Register() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
-  const [code, setCode] = useState('');
   const [padOpen, setPadOpen] = useState(false);
   const [tried, setTried] = useState(false);
   const [error, setError] = useState('');
@@ -24,41 +23,21 @@ export default function Register() {
   // The backend rejects names shorter than 3 characters.
   const nameError = name.trim().length >= 3 ? '' : 'Isi nama Anda, minimal 3 huruf.';
 
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
+  async function register() {
+    setTried(true);
+    if (busy || nameError || phoneError(phone) || !pin) return;
     setBusy(true);
     setError('');
     try {
-      await action();
+      // PinPad only returns a PIN that was typed the same way twice.
+      await shop.register(name.trim(), phone, pin, pin);
+      setStage(await signIn(phone, pin).then(() => 'done' as const, () => 'registered' as const));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Coba kembali.');
     } finally {
       setBusy(false);
     }
   }
-
-  function requestCode() {
-    setTried(true);
-    if (nameError || phoneError(phone) || !pin) return;
-    void run(async () => {
-      await shop.requestOtp(phone);
-      setCode('');
-      setStage('code');
-    });
-  }
-
-  const register = () => run(async () => {
-    if (stage === 'code') {
-      await shop.verifyOtp(phone, code);
-      setStage('verified');
-    }
-    if (stage !== 'registered') {
-      await shop.register(name.trim(), phone, pin);
-      setStage('registered');
-    }
-    await signIn(phone, pin);
-    setStage('done');
-  });
 
   if (stage === 'done') {
     return (
@@ -69,25 +48,11 @@ export default function Register() {
     );
   }
 
-  if (stage !== 'form') {
+  if (stage === 'registered') {
     return (
-      <AuthPage title="Verifikasi nomor">
-        <Text style={authText.body}>Masukkan 6 angka kode OTP untuk {phone}.</Text>
-        <AuthField
-          label="Kode OTP" keyboardType="number-pad" autoComplete="sms-otp" maxLength={6} editable={stage === 'code'}
-          value={code} onChangeText={(value) => setCode(value.replace(/\D/g, ''))}
-        />
-        <AuthError message={error} />
-        <AuthButton
-          title={busy ? 'Memproses…' : 'Verifikasi dan daftar'} disabled={busy || code.length !== 6}
-          onPress={() => void register()}
-        />
-        {stage === 'code' && (
-          <AuthButton title="Kirim ulang kode" outline disabled={busy} onPress={requestCode} />
-        )}
-        {stage !== 'registered' && (
-          <AuthButton title="Ubah data" outline disabled={busy} onPress={() => { setError(''); setStage('form'); }} />
-        )}
+      <AuthPage title="Akun sudah jadi">
+        <Text style={authText.body}>Silakan masuk dengan nomor HP dan PIN Anda.</Text>
+        <AuthButton title="Masuk" onPress={() => router.replace({ pathname: '/login', params: { returnTo } })} />
       </AuthPage>
     );
   }
@@ -118,7 +83,7 @@ export default function Register() {
         onPress={() => setPadOpen(true)}
       />
       <AuthError message={error} />
-      <AuthButton title={busy ? 'Memproses…' : 'Daftar'} disabled={busy} onPress={requestCode} />
+      <AuthButton title={busy ? 'Memproses…' : 'Daftar'} disabled={busy} onPress={() => void register()} />
       {padOpen && (
         <PinPad create onDone={(value) => { setPin(value); setPadOpen(false); }} onClose={() => setPadOpen(false)} />
       )}

@@ -186,7 +186,6 @@ function normalizeUnit(rawUnit: string) {
 | `/product/[id]` | `app/product/[id]/page.tsx` | Detail page. Fetches by `productId`. Has fallback name-matching if ID fails. **Must use `<Suspense>` if using `useSearchParams()`.** |
 | `/product/category` | `app/product/category/page.tsx` | Category list page. Sidebar with hover-to-expand, category images, product grid, search, sort. Reads `?category=Name` query param. |
 | `/register` | `app/register/page.tsx` | (not modified by us) |
-| `/verify` | `app/verify/page.tsx` | (not modified by us) |
 
 **Routing convention:** App Router requires `page.tsx` (or `layout.tsx`, `loading.tsx`, etc.) inside a folder to create a route. Files like `product_list_page.tsx` are **not routable**.
 

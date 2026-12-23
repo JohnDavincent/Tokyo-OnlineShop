@@ -26,7 +26,7 @@ const PAGE_SIZE = 10;
 
 function resolveProductImage(url?: string) {
   if (!url) return null;
-  if (url.startsWith("data:")) return url;
+  if (url.startsWith("data:") || url.startsWith("http")) return url;
   const filename = url.split("/").pop();
   return `/${filename}`;
 }

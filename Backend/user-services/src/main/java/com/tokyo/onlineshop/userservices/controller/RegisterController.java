@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -61,15 +62,16 @@ public class RegisterController {
     @Operation(
             summary = "Register user",
             description = "### Section: Registration\n" +
-                    "**Request:** Register a new user account after OTP verification with name, PIN, and phone number.\n" +
+                    "**Request:** Register a new user account with name, phone number, PIN, and confirmation PIN. No OTP is required.\n" +
                     "**Response:** Returns success message confirming user registration."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "User registered successfully"),
-            @ApiResponse(responseCode = "400", description = "Invalid request payload or phone number already registered")
+            @ApiResponse(responseCode = "400", description = "Invalid request payload or confirmation PIN does not match"),
+            @ApiResponse(responseCode = "409", description = "Phone number already registered")
     })
     @PostMapping("/register")
-    public ResponseEntity<String> register(@RequestBody RegisterRequest request) {
+    public ResponseEntity<String> register(@Valid @RequestBody RegisterRequest request) {
         userEntityService.register(request);
         return ResponseEntity.ok("Register new User success!");
     }

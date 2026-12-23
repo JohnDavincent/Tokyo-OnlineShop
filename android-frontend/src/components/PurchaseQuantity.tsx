@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { bodyFont } from './home-text';
 import { c, Icon } from './ui';
 
 const MAX_QUANTITY = 999;
@@ -7,8 +8,8 @@ export function purchaseQuantity(value: string) {
   return Math.max(1, Math.min(MAX_QUANTITY, Number(value) || 1));
 }
 
-export function PurchaseQuantity({ value, onChange, large = false }: {
-  value: string; onChange: (value: string) => void; large?: boolean;
+export function PurchaseQuantity({ value, onChange, large = false, outlined = false }: {
+  value: string; onChange: (value: string) => void; large?: boolean; outlined?: boolean;
 }) {
   const quantity = purchaseQuantity(value);
   const canDecrease = quantity > 1;
@@ -22,9 +23,9 @@ export function PurchaseQuantity({ value, onChange, large = false }: {
         accessibilityState={{ disabled: !canDecrease }}
         disabled={!canDecrease}
         onPress={() => onChange(String(quantity - 1))}
-        style={[styles.button, large && styles.buttonLarge, !canDecrease && styles.disabled]}
+        style={[styles.button, large && styles.buttonLarge, outlined && styles.buttonOutlined, !canDecrease && styles.disabled]}
       >
-        <Icon name="remove" color={c.text} />
+        <Icon name="remove" size={outlined ? 26 : 20} color={outlined ? c.green : c.text} />
       </Pressable>
       <TextInput
         accessibilityLabel="Jumlah produk"
@@ -33,7 +34,7 @@ export function PurchaseQuantity({ value, onChange, large = false }: {
         onBlur={() => onChange(String(quantity))}
         keyboardType="number-pad"
         maxLength={3}
-        style={[styles.input, large && styles.inputLarge]}
+        style={[styles.input, large && styles.inputLarge, outlined && styles.inputOutlined]}
       />
       <Pressable
         accessibilityRole="button"
@@ -41,9 +42,9 @@ export function PurchaseQuantity({ value, onChange, large = false }: {
         accessibilityState={{ disabled: !canIncrease }}
         disabled={!canIncrease}
         onPress={() => onChange(String(quantity + 1))}
-        style={[styles.button, large && styles.buttonLarge, !canIncrease && styles.disabled]}
+        style={[styles.button, large && styles.buttonLarge, outlined && styles.buttonOutlined, !canIncrease && styles.disabled]}
       >
-        <Icon name="add" color={c.text} />
+        <Icon name="add" size={outlined ? 26 : 20} color={outlined ? c.green : c.text} />
       </Pressable>
     </View>
   );
@@ -77,5 +78,7 @@ const styles = StyleSheet.create({
   },
   buttonLarge: { width: 52, height: 52, borderColor: '#D5DED8' },
   inputLarge: { height: 52, borderWidth: 0, backgroundColor: 'transparent', fontSize: 22 },
+  buttonOutlined: { borderWidth: 1.5, borderColor: '#7F9487', backgroundColor: c.card },
+  inputOutlined: { fontFamily: bodyFont('800'), fontWeight: 'normal', fontSize: 23 },
   disabled: { opacity: 0.45 },
 });

@@ -1,7 +1,7 @@
 import { AUTH_API_BASE_URL } from "./config";
 import { authFetch } from "./authFetch";
 
-export async function registerUser(name: string, phoneNumber: string, pin: string) {
+export async function registerUser(name: string, phoneNumber: string, pin: string, confirmationPin: string) {
   const response = await fetch(`${AUTH_API_BASE_URL}/tokyo/register`, {
     method: "POST",
     headers: {
@@ -11,57 +11,12 @@ export async function registerUser(name: string, phoneNumber: string, pin: strin
       name,
       phoneNumber,
       pin,
+      confirmationPin,
     }),
   });
 
   if (!response.ok) {
     let errorMsg = "Registration failed";
-    try {
-      const errorData = await response.json();
-      if (errorData.message) errorMsg = errorData.message;
-    } catch {
-      // Ignored
-    }
-    throw new Error(errorMsg);
-  }
-
-  return response.text();
-}
-
-export async function requestOtp(phoneNumber: string) {
-  const response = await fetch(`${AUTH_API_BASE_URL}/tokyo/request-otp`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ phoneNumber }),
-  });
-
-  if (!response.ok) {
-    let errorMsg = "Failed to request OTP";
-    try {
-      const errorData = await response.json();
-      if (errorData.message) errorMsg = errorData.message;
-    } catch {
-      // Ignored
-    }
-    throw new Error(errorMsg);
-  }
-
-  return response.text();
-}
-
-export async function verifyOtp(phoneNumber: string, code: string) {
-  const response = await fetch(`${AUTH_API_BASE_URL}/tokyo/verify-otp`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ phoneNumber, code }),
-  });
-
-  if (!response.ok) {
-    let errorMsg = "OTP verification failed";
     try {
       const errorData = await response.json();
       if (errorData.message) errorMsg = errorData.message;

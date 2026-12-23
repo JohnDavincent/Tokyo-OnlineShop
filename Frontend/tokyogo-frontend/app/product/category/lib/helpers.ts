@@ -2,7 +2,7 @@ export function resolveProductImage(url?: string) {
   if (!url) {
     return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'><rect width='400' height='400' fill='%23f1f5f9'/><text x='200' y='200' fill='%23cbd5e1' font-size='32' font-family='Arial' font-weight='bold' text-anchor='middle'>NO IMAGE</text></svg>";
   }
-  if (url.startsWith("data:")) return url;
+  if (url.startsWith("data:") || url.startsWith("http")) return url;
   const filename = url.split("/").pop();
   return `/${filename}`;
 }

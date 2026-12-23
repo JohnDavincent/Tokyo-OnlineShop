@@ -1,14 +1,51 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { type ReactNode, useCallback, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import AddedSheet from '../../components/AddedSheet';
+import { Text } from '../../components/home-text';
 import LoginSheet from '../../components/LoginSheet';
+import { d } from '../../components/merchandising';
 import { PurchaseQuantity, purchaseQuantity } from '../../components/PurchaseQuantity';
 import { c, common, Icon, Notice, Screen, StoreImage } from '../../components/ui';
-import { shop } from '../../lib/api';
+import { VariantPicker } from '../../components/VariantPicker';
+import { type ProductDetail, shop } from '../../lib/api';
 import { isDiscounted, normalizeUnitLabel, rupiah, sellable, unitPrice } from '../../lib/catalog';
 import { useSession } from '../../lib/session';
 import { useData } from '../../lib/use-data';
+
+type DetailUnit = ProductDetail['unitList'][number];
+const unitSize = (unit: DetailUnit) => unit.convertUnit ?? unit.convertQuantity ?? 1;
+
+/**
+ * What the shopper saves by buying the larger unit instead of the smallest one.
+ * The cart charges the price of the unit that was added, so the offer to switch (`switchTo`)
+ * appears only when the larger unit covers exactly the chosen quantity.
+ */
+function bulkSaving(units: DetailUnit[], unit: DetailUnit, quantity: number) {
+  const [smallest, ...larger] = units;
+  const offers = larger.map((option) => {
+    const size = unitSize(option) / unitSize(smallest);
+    return { option, size, saving: size * unitPrice(smallest) - unitPrice(option) };
+  }).filter(({ size, saving }) => size > 1 && Number.isInteger(size) && saving > 0);
+
+  if (unit.id !== smallest.id) {
+    const own = offers.find(({ option }) => option.id === unit.id);
+    return own && { text: `Beli ${quantity} ${normalizeUnitLabel(unit.unit)}, hemat ${rupiah(own.saving * quantity)}` };
+  }
+  const exact = offers.filter(({ size }) => quantity % size === 0)
+    .sort((a, b) => b.saving / b.size - a.saving / a.size)[0];
+  if (exact) {
+    const count = quantity / exact.size;
+    return {
+      text: `Ganti ke ${count} ${normalizeUnitLabel(exact.option.unit)}, hemat ${rupiah(exact.saving * count)}`,
+      switchTo: exact.option, count,
+    };
+  }
+  const next = offers[0];
+  if (!next) return undefined;
+  const count = Math.ceil(quantity / next.size);
+  return { text: `Beli ${count * next.size} ${normalizeUnitLabel(smallest.unit)}, hemat ${rupiah(next.saving * count)}` };
+}
 
 export default function ProductRoute() {
   const { id, unit } = useLocalSearchParams<{ id: string; unit?: string }>();
@@ -25,19 +62,30 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
   const [busy, setBusy] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
   const [added, setAdded] = useState<{ amount: string; total: number }>();
-  const [wishlisted, setWishlisted] = useState(false);
   const detail = product.data;
-  const units = (detail?.unitList ?? []).filter((unit) => unit.id && sellable(unit));
+  const groupSlug = detail?.groupSlug ?? '';
+  const fetchVariants = useCallback(() => shop.variants(groupSlug), [groupSlug]);
+  const variants = useData(fetchVariants, !!groupSlug);
+  const units = (detail?.unitList ?? [])
+    .filter((unit) => unit.id && sellable(unit))
+    .sort((a, b) => unitSize(a) - unitSize(b));
   const unit = units.find((option) => option.id === selected)
     ?? units.find((option) => option.unit === preferredUnit) ?? units[0];
-  const retailSize = Math.min(...units.map((option) => option.convertUnit ?? option.convertQuantity ?? 1));
   const quantity = purchaseQuantity(qtyText);
   const unitLabel = unit && normalizeUnitLabel(unit.unit);
+  const smallest = units[0];
+  const perUnit = (option: DetailUnit) => unitSize(option) / unitSize(smallest!);
+  const bulk = unit && bulkSaving(units, unit, quantity);
   const cartCount = tokens ? (cart.data?.itemList ?? []).reduce((sum, item) => sum + item.quantity, 0) : 0;
   const images = (detail?.imageList ?? [])
     .filter((image) => image.url)
     .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
     .map((image) => image.url);
+
+  const change = (unitId: string | undefined, nextQuantity: string) => {
+    setSelected(unitId);
+    setQtyText(nextQuantity);
+  };
 
   async function add() {
     if (busy || !unit?.id) return;
@@ -59,27 +107,21 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
 
   return (
     <Screen
+      scroll={false}
       header={(
         <View style={styles.header}>
           <Pressable
-            accessibilityRole="button" accessibilityLabel="Kembali" style={styles.headerButton}
+            accessibilityRole="button" accessibilityLabel="Kembali" style={styles.back}
             onPress={() => router.canGoBack() ? router.back() : router.replace('/')}
           >
-            <Icon name="arrow-back" color={c.text} />
-          </Pressable>
-          <Text accessibilityRole="header" style={styles.headerTitle}>Detail Produk</Text>
-          <Pressable
-            accessibilityRole="togglebutton" accessibilityState={{ checked: wishlisted }}
-            accessibilityLabel={wishlisted ? 'Hapus dari favorit' : 'Simpan ke favorit'}
-            style={styles.headerButton} onPress={() => setWishlisted((previous) => !previous)}
-          >
-            <Icon name={wishlisted ? 'heart' : 'heart-outline'} color={wishlisted ? c.vermilion : c.text} />
+            <Icon name="arrow-back" size={18} color={c.text} />
+            <Text style={styles.backText}>Kembali</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button" accessibilityLabel={cartCount ? `Buka keranjang, ${cartCount} barang` : 'Buka keranjang'}
-            style={styles.headerButton} onPress={() => router.navigate('/cart')}
+            style={styles.cartButton} onPress={() => router.navigate('/cart')}
           >
-            <Icon name="cart-outline" color={c.text} />
+            <Icon name="cart-outline" size={23} />
             {cartCount > 0 && (
               <View style={styles.cartBadge} importantForAccessibility="no-hide-descendants">
                 <Text style={styles.cartBadgeText}>{cartCount > 99 ? '99+' : cartCount}</Text>
@@ -92,85 +134,106 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
         <View style={styles.footer}>
           <View style={styles.footerContent}>
             <View style={common.between}>
-              <Text style={styles.subtotalLabel}>Subtotal • {quantity} {unitLabel}</Text>
-              <Text style={styles.subtotal}>{rupiah(unitPrice(unit) * quantity)}</Text>
+              <Text style={styles.totalLabel}>Total {quantity} {unitLabel}</Text>
+              <Text accessibilityLiveRegion="polite" style={styles.total}>{rupiah(unitPrice(unit) * quantity)}</Text>
             </View>
             <Pressable
               accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={add}
               style={({ pressed }) => [styles.addButton, (pressed || busy) && styles.addButtonFaded]}
             >
-              <Text style={styles.addLabel}>{busy ? 'Menambahkan…' : 'Tambah ke Keranjang'}</Text>
+              <Text style={styles.addLabel}>{busy ? 'Menambahkan…' : 'Tambah keranjang'}</Text>
             </Pressable>
           </View>
         </View>
       )}
     >
-      {product.loading ? <Notice loading /> : product.error ? <Notice message={product.error} retry={product.reload} />
-        : detail && (
+      <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {product.loading || product.error ? (
+          <View style={styles.notice}>
+            <Notice loading={product.loading} message={product.error} retry={product.error ? product.reload : undefined} />
+          </View>
+        ) : detail && (
           <>
             <ProductGallery images={images} name={detail.name} />
 
-            <View style={common.card}>
-              {unit && detail.stock != null && detail.stock > 0 && (
-                <View style={styles.stockBadge}>
-                  <Text style={[common.meta, styles.stockText]}>Stok tersedia</Text>
-                </View>
-              )}
-              <Text accessibilityRole="header" style={common.title}>{detail.name}</Text>
-              {(detail.baseWeight || detail.brand || detail.category) ? (
-                <View style={styles.specGrid}>
-                  {detail.baseWeight != null && detail.baseWeight > 0 && (
-                    <ProductSpec label="Berat dasar" value={`${detail.baseWeight} g`} />
-                  )}
-                  {!!detail.brand && <ProductSpec label="Merek" value={detail.brand} />}
-                  {!!detail.category && <ProductSpec label="Kategori" value={detail.category} />}
-                </View>
-              ) : null}
-              {!!detail.description && <Text style={common.body}>{detail.description}</Text>}
+            <View style={styles.heading}>
+              <Text accessibilityRole="header" style={styles.title}>{detail.name}</Text>
+              <Text style={styles.subtitle}>
+                {detail.variantName ? `${detail.variantName} · ` : ''}
+                {unit && detail.stock !== 0
+                  ? <Text style={[styles.subtitle, { color: c.green }]}>Stok tersedia</Text>
+                  : <Text style={[styles.subtitle, { color: d.red }]}>Stok habis</Text>}
+              </Text>
             </View>
 
-            <View style={common.card}>
-              <Text accessibilityRole="header" style={common.label}>Pilih Satuan Pembelian</Text>
+            {variants.error ? (
+              <View style={styles.notice}><Notice message={variants.error} retry={variants.reload} /></View>
+            ) : (variants.loading || (variants.data?.length ?? 0) > 1) && (
+              <View style={styles.variants}>
+                <Text accessibilityRole="header" style={[styles.sectionTitle, styles.variantsTitle]}>Pilih varian</Text>
+                <VariantPicker variants={variants.loading ? undefined : variants.data} currentId={id} unit={unit?.unit} />
+              </View>
+            )}
+
+            <Section title="Beli per">
               {unit ? (
                 <View style={styles.unitGrid}>
                   {units.map((choice) => {
                     const isSelected = choice.id === unit.id;
-                    const label = normalizeUnitLabel(choice.unit);
-                    const wholesale = label === 'Dus' || (choice.convertUnit ?? choice.convertQuantity ?? 1) > retailSize;
-
                     return (
                       <Pressable
                         key={choice.id} accessibilityRole="radio" accessibilityState={{ checked: isSelected }}
-                        onPress={() => setSelected(choice.id)}
-                        style={[styles.unitCard, wholesale && styles.wholesale, isSelected && styles.selectedUnit]}
+                        onPress={() => change(choice.id, '1')}
+                        style={[styles.unitCard, isSelected && styles.selectedUnit]}
                       >
-                        <View style={styles.unitTop}>
-                          <Text style={styles.unitTag}>{wholesale ? 'GROSIR' : 'ECERAN'}</Text>
-                          {isSelected && <Icon name="checkmark-circle" size={18} />}
-                        </View>
-                        <View>
-                          <Text style={styles.unitPrice}>{rupiah(unitPrice(choice))}</Text>
-                          <Text style={common.meta}>/ {label}</Text>
-                          {isDiscounted(choice) && <Text style={styles.oldPrice}>{rupiah(choice.sellPrice)}</Text>}
-                        </View>
+                        <Text style={styles.unitName}>{normalizeUnitLabel(choice.unit)}</Text>
+                        <Text style={styles.unitPrice}>{rupiah(unitPrice(choice))}</Text>
+                        {isDiscounted(choice) && <Text style={styles.oldPrice}>{rupiah(choice.sellPrice)}</Text>}
+                        {units.length > 1 && (
+                          <Text style={styles.unitNote}>
+                            {perUnit(choice) > 1
+                              ? `Isi ${perUnit(choice)} ${normalizeUnitLabel(smallest.unit)}`
+                              : 'Satuan eceran'}
+                          </Text>
+                        )}
                       </Pressable>
                     );
                   })}
                 </View>
-              ) : <Text style={common.meta}>Produk belum tersedia untuk dipesan.</Text>}
-            </View>
+              ) : <Text style={styles.unitNote}>Produk belum tersedia untuk dipesan.</Text>}
+            </Section>
 
             {unit && (
-              <View style={[common.card, styles.quantityCard]}>
-                <View>
-                  <Text accessibilityRole="header" style={common.label}>Jumlah</Text>
-                  <Text style={common.meta}>{unitLabel}</Text>
+              <View style={[styles.section, styles.quantitySection]}>
+                <View style={common.between}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>Jumlah</Text>
+                  <PurchaseQuantity large outlined value={qtyText} onChange={(value) => change(unit.id, value)} />
                 </View>
-                <PurchaseQuantity value={qtyText} onChange={setQtyText} />
+                {bulk && (
+                  <Pressable
+                    accessibilityRole={bulk.switchTo ? 'button' : 'text'} disabled={!bulk.switchTo}
+                    onPress={() => bulk.switchTo && change(bulk.switchTo.id, String(bulk.count))}
+                    style={styles.saving}
+                  >
+                    <View style={styles.savingTag}><Text style={styles.savingTagText}>Diskon</Text></View>
+                    <Text accessibilityLiveRegion="polite" style={styles.savingText}>{bulk.text}</Text>
+                    {bulk.switchTo && <Icon name="chevron-forward" size={18} color="#8E1F1A" />}
+                  </Pressable>
+                )}
               </View>
             )}
+
+            <Section title="Keterangan">
+              <View>
+                {!!detail.baseWeight && <ProductSpec label="Berat" value={`${detail.baseWeight} gram`} />}
+                {!!detail.brand && <ProductSpec label="Merek" value={detail.brand} />}
+                {!!detail.category && <ProductSpec label="Kategori" value={detail.category} />}
+                {!!detail.description && <Text style={styles.description}>{detail.description}</Text>}
+              </View>
+            </Section>
           </>
         )}
+      </ScrollView>
       {added && (
         <AddedSheet name={detail?.name ?? ''} image={images[0]} {...added} onClose={() => setAdded(undefined)} />
       )}
@@ -179,106 +242,92 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
   );
 }
 
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
 function ProductSpec({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.spec}>
-      <Text style={common.meta}>{label}</Text>
-      <Text style={common.label}>{value}</Text>
+      <Text style={styles.specLabel}>{label}</Text>
+      <Text style={styles.specValue}>{value}</Text>
     </View>
   );
 }
 
 function ProductGallery({ images, name }: { images: string[]; name: string }) {
-  const scroll = useRef<ScrollView>(null);
   const [width, setWidth] = useState(0);
   const [page, setPage] = useState(0);
-  const hasMultiple = images.length > 1;
-  const current = Math.min(page, Math.max(0, images.length - 1));
 
   return (
-    <View style={styles.gallery}>
-      <View
-        style={styles.photoFrame}
-        onLayout={({ nativeEvent }) => {
-          const nextWidth = nativeEvent.layout.width;
-          if (nextWidth !== width) {
-            setWidth(nextWidth);
-            setPage(0);
-            scroll.current?.scrollTo({ x: 0, animated: false });
-          }
-        }}
-      >
-        {hasMultiple && width > 0 ? (
+    <View style={styles.gallery} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+      {images.length > 1 && width > 0 ? (
+        <>
           <ScrollView
-            ref={scroll} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
+            key={width} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
             onMomentumScrollEnd={({ nativeEvent }) => setPage(Math.round(nativeEvent.contentOffset.x / width))}
           >
             {images.map((url, index) => (
               <View key={`${index}-${url}`} style={[styles.photo, { width }]}>
-                <StoreImage url={url} label={`${name}, foto ${index + 1}`} size={60} />
+                <StoreImage url={url} label={`${name}, foto ${index + 1}`} size={60} fit="cover" />
               </View>
             ))}
           </ScrollView>
-        ) : (
-          <View style={[styles.photo, styles.singlePhoto]}><StoreImage url={images[0]} label={name} size={60} /></View>
-        )}
-        {hasMultiple && (
-          <Text style={styles.photoCount} pointerEvents="none">{current + 1} / {images.length}</Text>
-        )}
-      </View>
-      {hasMultiple && (
-        <View style={styles.photoDots}>
-          {images.map((url, index) => (
-            <Pressable
-              key={`${index}-${url}`} accessibilityRole="button" accessibilityLabel={`Foto ${index + 1}`}
-              accessibilityState={{ selected: current === index }} style={styles.dotButton}
-              onPress={() => {
-                setPage(index);
-                scroll.current?.scrollTo({ x: width * index, animated: true });
-              }}
-            >
-              <View style={[styles.dot, current === index && styles.currentDot]} />
-            </Pressable>
-          ))}
-        </View>
+          <Text style={styles.photoCount}>{page + 1} / {images.length}</Text>
+        </>
+      ) : (
+        <View style={styles.photo}><StoreImage url={images[0]} label={name} size={60} fit="cover" /></View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { ...common.row, minHeight: 59, paddingHorizontal: 14, backgroundColor: c.card, borderBottomWidth: 1, borderBottomColor: c.border },
-  headerButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: c.border, backgroundColor: c.page, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...common.title, fontSize: 19, flex: 1 },
-  cartBadge: { position: 'absolute', top: -3, right: -4, minWidth: 18, borderRadius: 10, backgroundColor: c.green, alignItems: 'center', paddingHorizontal: 3, paddingVertical: 2 },
-  cartBadgeText: { color: c.card, fontSize: 10, fontWeight: '800' },
-  gallery: { padding: 10, borderRadius: 14, borderWidth: 1, borderColor: c.border, backgroundColor: c.card },
-  photoFrame: { width: '100%', aspectRatio: 4 / 3, maxHeight: 380, overflow: 'hidden', borderRadius: 10 },
-  photo: { height: '100%', padding: 12, alignItems: 'center', justifyContent: 'center' },
-  singlePhoto: { width: '100%' },
-  photoCount: { position: 'absolute', right: 10, bottom: 10, borderRadius: 12, backgroundColor: c.page, borderWidth: 1, borderColor: c.border, paddingVertical: 3, paddingHorizontal: 8, color: c.muted, fontSize: 12, fontWeight: '600' },
-  photoDots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
-  dotButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  dot: { width: 7, height: 6, borderRadius: 4, backgroundColor: c.muted },
-  currentDot: { width: 22, backgroundColor: c.green },
-  stockBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: c.mint },
-  stockText: { color: c.green, fontWeight: '700' },
-  specGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  spec: { flexGrow: 1, flexBasis: 84, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 8, backgroundColor: c.page },
-  unitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  unitCard: { flexGrow: 1, flexBasis: '46%', minHeight: 94, justifyContent: 'space-between', borderWidth: 2, borderColor: c.border, borderRadius: 12, padding: 10, gap: 8 },
-  wholesale: { backgroundColor: c.mint, borderColor: c.sageBorder },
-  selectedUnit: { borderColor: c.green },
-  unitTop: { ...common.between, minHeight: 18 },
-  unitTag: { color: c.green, fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
-  unitPrice: { ...common.price, fontSize: 18, color: c.text },
-  oldPrice: { ...common.meta, textDecorationLine: 'line-through' },
-  quantityCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  footer: { backgroundColor: c.card, borderTopWidth: 1, borderTopColor: c.border },
-  footerContent: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 10, gap: 8 },
-  subtotalLabel: { ...common.meta, flex: 1, fontSize: 14, lineHeight: 20 },
-  subtotal: { ...common.price, fontSize: 19, color: c.text, textAlign: 'right' },
-  addButton: { minHeight: 48, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9, backgroundColor: c.green, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 16, backgroundColor: d.band, borderBottomWidth: 4, borderBottomColor: c.sakuraBlush },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: d.bandLine, backgroundColor: c.card },
+  backText: { color: c.text, fontSize: 15, fontWeight: '700' },
+  cartButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: d.bandLine, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center' },
+  cartBadge: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, backgroundColor: d.red, alignItems: 'center' },
+  cartBadgeText: { color: c.card, fontSize: 12, lineHeight: 20, fontWeight: '700' },
+  page: { flex: 1, backgroundColor: c.card },
+  content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingBottom: 20 },
+  notice: { paddingHorizontal: 20, paddingTop: 20 },
+  gallery: { height: 300, backgroundColor: '#E9EEEA' },
+  photo: { height: 300, alignItems: 'center', justifyContent: 'center' },
+  photoCount: { position: 'absolute', right: 12, bottom: 12, borderRadius: 12, backgroundColor: c.card, paddingVertical: 3, paddingHorizontal: 10, color: d.muted, fontSize: 13, fontWeight: '700' },
+  heading: { paddingHorizontal: 20, paddingTop: 18, gap: 4 },
+  title: { color: c.text, fontFamily: d.display, fontSize: 25, lineHeight: 32 },
+  subtitle: { color: c.text, fontSize: 16, lineHeight: 22, fontWeight: '700' },
+  section: { paddingHorizontal: 20, paddingTop: 20, gap: 12 },
+  sectionTitle: { color: c.text, fontFamily: d.display, fontSize: 20, lineHeight: 26 },
+  variants: { paddingTop: 20, gap: 6 },
+  variantsTitle: { paddingHorizontal: 20 },
+  unitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  unitCard: { flexGrow: 1, flexBasis: '45%', paddingVertical: 11, paddingHorizontal: 13, borderRadius: 14, borderWidth: 2, borderColor: d.line, backgroundColor: c.card },
+  selectedUnit: { borderColor: c.green, backgroundColor: c.mint },
+  unitName: { textTransform: 'capitalize', color: c.text, fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  unitPrice: { color: c.green, fontSize: 21, lineHeight: 28, fontWeight: '800' },
+  oldPrice: { color: d.muted, fontSize: 14, lineHeight: 19, fontWeight: '600', textDecorationLine: 'line-through' },
+  unitNote: { color: d.muted, fontSize: 14, lineHeight: 19, fontWeight: '600' },
+  quantitySection: { paddingBottom: 2 },
+  saving: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: d.pink },
+  savingTag: { paddingVertical: 3, paddingHorizontal: 10, borderRadius: 8, backgroundColor: d.red },
+  savingTagText: { color: c.card, fontSize: 14, lineHeight: 20, fontWeight: '800' },
+  savingText: { flex: 1, color: '#8E1F1A', fontSize: 15, lineHeight: 21, fontWeight: '700' },
+  spec: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#E3E9E5' },
+  specLabel: { color: d.muted, fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  specValue: { flexShrink: 1, color: c.text, fontSize: 16, lineHeight: 22, fontWeight: '700', textAlign: 'right' },
+  description: { color: c.text, fontSize: 16, lineHeight: 23, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E3E9E5' },
+  footer: { backgroundColor: c.card, borderTopWidth: 1, borderTopColor: d.line },
+  footerContent: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 18, gap: 10 },
+  totalLabel: { flexShrink: 1, color: d.muted, fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  total: { color: c.text, fontSize: 27, lineHeight: 34, fontWeight: '800' },
+  addButton: { height: 54, borderRadius: 12, backgroundColor: c.green, alignItems: 'center', justifyContent: 'center' },
   addButtonFaded: { opacity: 0.62 },
-  addLabel: { color: c.card, fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  addLabel: { color: c.card, fontSize: 17, fontWeight: '700' },
 });

@@ -22,7 +22,7 @@ import { formatRupiah } from "../../../../lib/format";
 
 function resolveProductImage(url?: string | null) {
   if (!url) return null;
-  if (url.startsWith("data:")) return url;
+  if (url.startsWith("data:") || url.startsWith("http")) return url;
   const filename = url.split("/").pop();
   return `/${filename}`;
 }

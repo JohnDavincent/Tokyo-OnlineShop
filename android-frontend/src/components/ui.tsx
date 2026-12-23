@@ -203,8 +203,9 @@ const localImages: Record<string, ImageSourcePropType> = {
   'wafer-oreo-d4df2dcd.jpg': require('../../assets/catalog/wafer-oreo-d4df2dcd.jpg'),
 };
 
-export function StoreImage({ url, label, service = 'products', fallback = 'cube-outline', size = 30 }: {
+export function StoreImage({ url, label, service = 'products', fallback = 'cube-outline', size = 30, fit = 'contain' }: {
   url?: string | null; label: string; service?: 'products' | 'payments'; fallback?: IconName; size?: number;
+  fit?: 'contain' | 'cover';
 }) {
   const [failed, setFailed] = useState<string>();
   const filename = url?.split('/').pop()?.split('?')[0]?.replace(/%20/g, ' ');
@@ -212,7 +213,7 @@ export function StoreImage({ url, label, service = 'products', fallback = 'cube-
   const local = filename && service === 'products' ? localImages[filename] : undefined;
   const source = local ?? (uri && failed !== uri ? { uri } : undefined);
   return source
-    ? <Image source={source} accessibilityLabel={label} resizeMode="contain" resizeMethod="resize" style={styles.image} onError={() => setFailed(uri)} />
+    ? <Image source={source} accessibilityLabel={label} resizeMode={fit} resizeMethod="resize" style={styles.image} onError={() => setFailed(uri)} />
     : <Icon name={fallback} size={size} color="#659781" />;
 }
 

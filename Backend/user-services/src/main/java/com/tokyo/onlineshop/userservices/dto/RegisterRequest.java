@@ -1,6 +1,8 @@
 package com.tokyo.onlineshop.userservices.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -13,20 +15,18 @@ import lombok.NoArgsConstructor;
 @Builder
 public class RegisterRequest {
 
-    @NotBlank
-    @Size(min = 3)
+    @NotBlank(message = "Nama wajib diisi")
+    @Size(min = 3, message = "Nama minimal 3 karakter")
     private String name;
 
-    @NotBlank
-    @Size(min = 6, max = 6)
+    @NotNull(message = "PIN wajib diisi")
+    @Pattern(regexp = "[0-9]{6}", message = "PIN harus 6 digit angka")
     private String pin;
 
-    @NotBlank
-    @Size(min =10, max = 15)
+    @NotNull(message = "Konfirmasi PIN wajib diisi")
+    private String confirmationPin;
+
+    @NotNull(message = "Nomor telepon wajib diisi")
+    @Pattern(regexp = "08[0-9]{8,11}", message = "Nomor telepon harus diawali 08 dan terdiri dari 10-13 digit")
     private String phoneNumber;
-
-
-
-
-
 }

@@ -36,6 +36,10 @@ export type ProductDetail = {
   id: string; name: string; description?: string; stock?: number; brand?: string; baseWeight?: number;
   category?: string; status?: string; unitList: (Unit & { convertUnit?: number })[];
   imageList: { url: string; isPrimary: boolean }[];
+  groupSlug?: string | null; variantName?: string | null;
+};
+export type ProductVariant = {
+  productId: string; productName: string; variantName?: string | null; status?: string; url?: string | null;
 };
 export type Category = { id: string; categoryName: string; imageUrl?: string };
 export type SubCategory = { id: string; subCategory: string };
@@ -137,6 +141,8 @@ async function requestResponse(url: string, init: RequestInit, signedIn: boolean
 async function request<T>(url: string, init: RequestInit = {}, signedIn = false): Promise<T> {
   const response = await requestResponse(url, init, signedIn);
   if (response.status === 204) return undefined as T;
+  // Some endpoints, such as register, answer with plain text.
+  if (response.ok && response.headers.get('content-type')?.startsWith('text/plain')) return (await response.text()) as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, body?.message || 'Permintaan gagal. Coba kembali.');
   if (body === null) throw new ApiError(response.status, 'Respons toko tidak dapat dibaca.');
@@ -259,10 +265,13 @@ export const shop = {
       },
     })),
   product: (id: string) => request<ProductDetail>(productUrl + '/detail/' + encode(id)),
-  requestOtp: (phoneNumber: string) => request(base.users + '/tokyo/request-otp', post({ phoneNumber })),
-  verifyOtp: (phoneNumber: string, code: string) => request(base.users + '/tokyo/verify-otp', post({ phoneNumber, code })),
-  register: (name: string, phoneNumber: string, pin: string) =>
-    request(base.users + '/tokyo/register', post({ name, phoneNumber, pin })),
+  variants: (groupSlug: string) =>
+    request<ProductVariant[]>(productUrl + '/' + encode(groupSlug) + '/variants').catch((cause) => {
+      if (cause instanceof ApiError && cause.status === 404) return [] as ProductVariant[];
+      throw cause;
+    }),
+  register: (name: string, phoneNumber: string, pin: string, confirmationPin: string) =>
+    request(base.users + '/tokyo/register', post({ name, phoneNumber, pin, confirmationPin })),
   profile: () => request<{ name: string; phoneNumber: string }>(base.users + auth + '/me', {}, true),
   addresses: () => request<Address[]>(base.users + '/tokyogo/user/address/list', {}, true),
   addAddress: (data: AddressInput) => request(base.users + '/tokyogo/user/address', post(data), true),

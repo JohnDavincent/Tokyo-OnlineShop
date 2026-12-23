@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { requestOtp } from "../../services/authService";
+import { registerUser } from "../../services/authService";
 
 function UserIcon({ className = "h-5 w-5" }: { className?: string }) {
   return (
@@ -67,12 +67,15 @@ function CheckIcon({ className = "h-5 w-5" }: { className?: string }) {
   );
 }
 
+const pinDigits = (value: string) => value.replace(/\D/g, "").slice(0, 6);
+
 export default function RegisterPage() {
   const [showPin, setShowPin] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
@@ -86,19 +89,33 @@ export default function RegisterPage() {
       return;
     }
 
-    if (!name || !phone || !pin) {
+    if (!name.trim() || !phone || !pin || !confirmPin) {
       setError("Please fill in all fields.");
+      return;
+    }
+
+    const phoneNumber = phone.replace(/[\s-]/g, "");
+    if (!/^08\d{8,11}$/.test(phoneNumber)) {
+      setError("Phone number must start with 08 and have 10-13 digits.");
+      return;
+    }
+
+    if (pin.length !== 6) {
+      setError("PIN must be 6 digits.");
+      return;
+    }
+
+    if (pin !== confirmPin) {
+      setError("PIN and confirmation PIN do not match.");
       return;
     }
 
     setLoading(true);
     try {
-      await requestOtp(phone);
-      // Redirect to verify page with registration details
-      const params = new URLSearchParams({ name, phone, pin });
-      router.push(`/verify?${params.toString()}`);
+      await registerUser(name.trim(), phoneNumber, pin, confirmPin);
+      router.push("/login?registered=true");
     } catch (err: any) {
-      setError(err.message || "Failed to request OTP.");
+      setError(err.message || "Registration failed.");
     } finally {
       setLoading(false);
     }
@@ -176,7 +193,7 @@ export default function RegisterPage() {
                 </div>
               </div>
 
-              {/* Password */}
+              {/* PIN */}
               <div>
                 <label htmlFor="pin" className="block text-[0.7rem] font-bold uppercase tracking-[0.14em] text-black/50 mb-2">
                   Create PIN
@@ -189,19 +206,44 @@ export default function RegisterPage() {
                     id="pin"
                     type={showPin ? "text" : "password"}
                     value={pin}
-                    onChange={(e) => setPin(e.target.value)}
-                    placeholder="At least 6 characters"
-                    minLength={6}
+                    onChange={(e) => setPin(pinDigits(e.target.value))}
+                    placeholder="6 digits"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    maxLength={6}
                     className="w-full rounded-2xl bg-[#f6f8f5] border border-black/[0.06] py-4 pl-12 pr-12 text-base font-medium text-[#101210] placeholder:text-black/25 outline-none focus:border-primary/40 focus:ring-4 focus:ring-primary/8 transition-all"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPin(!showPin)}
                     className="absolute inset-y-0 right-0 pr-4 flex items-center text-black/30 hover:text-primary transition-colors"
-                    aria-label={showPin ? "Hide password" : "Show password"}
+                    aria-label={showPin ? "Hide PIN" : "Show PIN"}
                   >
                     {showPin ? <EyeOffIcon className="h-5 w-5" /> : <EyeIcon className="h-5 w-5" />}
                   </button>
+                </div>
+              </div>
+
+              {/* Confirm PIN */}
+              <div>
+                <label htmlFor="confirmPin" className="block text-[0.7rem] font-bold uppercase tracking-[0.14em] text-black/50 mb-2">
+                  Confirm PIN
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-black/30">
+                    <LockIcon className="h-5 w-5" />
+                  </div>
+                  <input
+                    id="confirmPin"
+                    type={showPin ? "text" : "password"}
+                    value={confirmPin}
+                    onChange={(e) => setConfirmPin(pinDigits(e.target.value))}
+                    placeholder="Repeat your PIN"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    maxLength={6}
+                    className="w-full rounded-2xl bg-[#f6f8f5] border border-black/[0.06] py-4 pl-12 pr-12 text-base font-medium text-[#101210] placeholder:text-black/25 outline-none focus:border-primary/40 focus:ring-4 focus:ring-primary/8 transition-all"
+                  />
                 </div>
               </div>
 

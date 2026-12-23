@@ -8,19 +8,23 @@
 ## 1. Project Goals, Roles & Main E-Commerce Flows
 
 ### Core Intent
-Tokyo GO is an online retail/grocery platform supporting **multi-unit product pricing** (e.g., Piece / Pack / Box via `ProductUnit`), customer phone+PIN accounts with OTP verification, saved shipping addresses, server-side shopping carts, order checkout, **manual payment verification** (customer confirms transfer -> admin approves/rejects in inbox), and an admin operations panel (catalog, flash sales, vouchers, orders, payments).
+Tokyo GO is an online retail/grocery platform supporting **multi-unit product pricing** (e.g., Piece / Pack / Box via `ProductUnit`), customer phone+PIN accounts, saved shipping addresses, server-side shopping carts, order checkout, **manual payment verification** (customer confirms transfer -> admin approves/rejects in inbox), and an admin operations panel (catalog, flash sales, vouchers, orders, payments).
 
 ### User Roles & Auth Model
 | Role | Principal (`JWT sub`) | Authorities | Storage (FE) | Capabilities |
 |---|---|---|---|---|
-| **Guest** | Anonymous | None | None | Browse `/`, `/product/category`, `/product/[id]`; register (`/register` -> `/verify`); login (`/login`). |
+| **Guest** | Anonymous | None | None | Browse `/`, `/product/category`, `/product/[id]`; register (`/register`); login (`/login`). |
 | **Customer** | `userId` (UUID) | `ROLE_USER`, `MEMBERSHIP_<TIER>` | `localStorage.token`, `localStorage.refreshToken`, `sessionStorage.user` | Manage profile & addresses, cart CRUD, checkout, select/confirm manual payment, view own orders. |
 | **Admin** | `email` (String) | `ROLE_ADMIN` | `localStorage.adminToken`, `localStorage.adminEmail` | Manage categories/brands/products/flash-sales/vouchers, view all transactions, approve/reject payments. |
 
 ### End-to-End Main User Flows
 
 1. **Registration, Login & Session Handling**
+<<<<<<< Updated upstream
    - **Register:** `POST /tokyo/request-otp` (3-min TTL; sent by Supabase Auth via `SupabaseOtpClient` when `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are set, otherwise a BCrypt-hashed code logged via `LoggingOtpSender`) -> `POST /tokyo/verify-otp` (max 3 attempts) -> `POST /tokyo/register` (creates `UserEntity` with BCrypt PIN hash).
+=======
+   - **Register:** `POST /tokyo/register` with name, phone (`08...`, 10-13 digits), 6-digit PIN, and matching `confirmationPin` (creates `UserEntity` with BCrypt PIN hash; existing phone -> `409`). No OTP is required, so `phoneVerifiedAt` stays null. `/tokyo/request-otp` and `/tokyo/verify-otp` still exist but registration does not use them.
+>>>>>>> Stashed changes
    - **Login:** `POST /tokyo/api-auth/login` (phone + 6-digit PIN) -> returns `accessToken` (30 min, HMAC-SHA JWT) + `refreshToken` (7 days, SHA-256 hashed in `refresh_token`). FE follows with `GET /tokyo/api-auth/me` and caches profile in `sessionStorage["user"]`.
    - **Refresh / Logout:** `authFetch.ts` automatically deduplicates refresh on `401`/`403` via `POST /tokyo/api-auth/refresh` (rotates token) and retries once. Logout calls `POST /tokyo/api-auth/delete` and clears storage.
    - **Admin Auth:** `POST /tokyo/group/ad-min/login` (email + password) -> returns `accessToken` only (no refresh token). `adminFetch.ts` clears storage on `401`/`403`.
@@ -112,7 +116,7 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 |---|---|---|---|---|---|---|
 | `RegisterController` | `POST` | `/tokyo/request-otp` | — | `RequestOtpDto { phoneNumber }` | `String` | Public |
 | `RegisterController` | `POST` | `/tokyo/verify-otp` | — | `VerifyOtpRequest { code, phoneNumber }` | `String` | Public |
-| `RegisterController` | `POST` | `/tokyo/register` | — | `RegisterRequest { name, pin, phoneNumber }` | `String` | Public |
+| `RegisterController` | `POST` | `/tokyo/register` | — | `RegisterRequest { name, phoneNumber, pin, confirmationPin }` | `String` | Public |
 | `AuthController` | `POST` | `/tokyo/api-auth/login` | — | `LoginRequest { phoneNumber, pin }` | `TokenResponse { accessToken, refreshToken }` | Public |
 | `AuthController` | `POST` | `/tokyo/api-auth/refresh` | — | `RefreshTokenRequest { refreshToken }` | `TokenResponse` | Public |
 | `AuthController` | `POST` | `/tokyo/api-auth/delete` | — | `RefreshTokenRequest { refreshToken }` | `204 No Content` | Public |
@@ -272,7 +276,7 @@ Root: `Frontend/tokyogo-frontend` (Next.js App Router, React 19, Tailwind CSS v4
 Frontend/tokyogo-frontend/
 ├── app/
 │   ├── layout.tsx, globals.css, page.tsx          # Root layout (Toaster, Material Symbols) & Home
-│   ├── login/, register/, verify/, profile/       # Customer auth & profile
+│   ├── login/, register/, profile/       # Customer auth & profile
 │   ├── product/category/ (components/, hooks/, lib/) & product/[id]/
 │   ├── cart/, payment/[transactionId]/, orders/ (components/, [id]/)
 │   ├── components/                                # LoginPromptModal, AddAddressModal
@@ -294,8 +298,7 @@ Frontend/tokyogo-frontend/
 | `/product/category` | `app/product/category/page.tsx` | Public | Filtered/searched/sorted catalog (`useCategoryPage`, `Sidebar`, `SubcategoryBar`, `ProductGrid`, `ProductCard`). |
 | `/product/[id]` | `app/product/[id]/page.tsx` | Public | Product detail, Piece/Pack/Box unit selector, add-to-cart (`LoginPromptModal`). |
 | `/login` | `app/login/page.tsx` | Public | Customer phone+PIN login (`?registered=true` success modal). |
-| `/register` | `app/register/page.tsx` | Public | Step 1: name/phone/PIN -> `requestOtp` -> `/verify`. |
-| `/verify` | `app/verify/page.tsx` | Public | Step 2: 6-digit OTP -> `verifyOtp` -> `registerUser` -> `/login?registered=true`. |
+| `/register` | `app/register/page.tsx` | Public | Name, phone, PIN, confirmation PIN -> `registerUser` -> `/login?registered=true`. |
 | `/profile` | `app/profile/page.tsx` | Customer | Profile, membership badge, saved addresses + `AddAddressModal` (Google Maps picker). |
 | `/cart` | `app/cart/page.tsx` | Customer | Cart CRUD, **Metode Pengiriman** selector (`PICKUP`, `LOCAL_DELIVERY`, `OUTSIDE_DELIVERY`), conditional pickup info / `AddressDropdown`, `CheckoutReviewModal`, `CheckoutConfirmationModal`. |
 | `/payment/[transactionId]` | `app/payment/[transactionId]/page.tsx` | Customer | Countdown timer, 5-method channel picker (`BANK_TRANSFER`, `QRIS`, `E_WALLET`, `COD`, `TOKYO_POINT`), copyable transfer details, **Upload Payment Screenshot** form (max 2 MB JPG/PNG/WebP), "I Have Paid" modal, 8s polling while `WAITING_CONFIRMATION`. |
@@ -323,7 +326,7 @@ No Redux/Zustand store: state is local React state + URL query params + `AdminTh
 | Service File | Base URL (`services/config.ts`) | Auth Wrapper | Key Functions -> BE Endpoints | Primary FE Callers |
 |---|---|---|---|---|
 | `authFetch.ts` | `AUTH_API_BASE_URL` (`:5100`) | Customer JWT + auto-refresh (preserves multipart boundary for `FormData`) | `POST /tokyo/api-auth/refresh`, `POST /tokyo/api-auth/delete` | All customer service files, `hooks/useAuth.ts` |
-| `authService.ts` | `:5100` | Public / `authFetch` | `registerUser`, `requestOtp`, `verifyOtp`, `loginUser`, `getCurrentUser`, `getUserProfile`, `getUserAddressList`, `addAddress` | `/register`, `/verify`, `/login`, `/profile`, `/cart`, `AddAddressModal` |
+| `authService.ts` | `:5100` | Public / `authFetch` | `registerUser`, `loginUser`, `getCurrentUser`, `getUserProfile`, `getUserAddressList`, `addAddress` | `/register`, `/login`, `/profile`, `/cart`, `AddAddressModal` |
 | `productService.ts` | `API_BASE_URL` (`:5001`) | Public | `getProducts`, `getArrivalProducts`, `getProductList` (`POST /product/list`), `getProductDetail` | `/`, `/product/category`, `/product/[id]`, `/admin/products` |
 | `categoryService.ts` | `:5001` | Public | `getCategories`, `getSubCategoriesByCategoryId` | `/`, `useCategoryPage.ts` |
 | `cartservice.ts` | `CART_API_BASE_URL` (`:5002`) | `authFetch` | `addToCart`, `getCartList`, `getCartCount`, `updateCartItem`, `removeFromCart` | `/`, `/product/[id]`, `/cart` |
@@ -342,7 +345,7 @@ flowchart LR
     Home["/ Home"] --> Cat["/product/category"]
     Home --> Detail["/product/[id]"]
     Cat --> Detail
-    Detail -->|Unauth| Login["/login or /register -> /verify"]
+    Detail -->|Unauth| Login["/login or /register"]
     Detail -->|Add to Cart| Cart["/cart (Metode Pengiriman + Address)"]
     Home -->|Quick Add| Cart
     Cart -->|Checkout Modal| Pay["/payment/[transactionId]"]
@@ -377,8 +380,7 @@ flowchart LR
 - **Security & Secrets:**
   - Plaintext Supabase DB credentials and `app.jwt.secret` are committed in service `application.yml`/`application.yaml` files; always override via env vars in deployment and rotate before prod.
   - `product-services` leaves internal endpoints (`POST /tokyo/gropup/product/increment-sold`, etc.) **completely public** (`anyRequest().permitAll()`).
-  - `app/register/page.tsx` passes plaintext `pin` in URL query params to `/verify`.
-  - `GlobalExceptionHandler` lacks a `MethodArgumentNotValidException` handler (`@Valid` errors return `500`), and `RegisterController.register` / `UserController.createAddress` omit `@Valid`.
+  - `UserController.createAddress` omits `@Valid`.
 - **FE/BE Contract Mismatches & Bugs:**
   - **Flash Sale URL Mismatch:** FE `adminProductService.ts` calls `POST /ad-min/product/{id}/flash-sale` and `POST /ad-min/product/{id}/end-flash-sale`, while BE `product-services` `AdminController` exposes `POST /ad-min/flash-sale/{product_id}` and has **no** `end-flash-sale` endpoint.
   - **Product Update Destroys Unit UUIDs:** `PUT /ad-min/product/{id}` deletes and recreates `ProductUnit` rows with new UUIDs, breaking existing cart items and flash sales.

@@ -15,6 +15,7 @@ import { useData } from '../../lib/use-data';
 
 type DetailUnit = ProductDetail['unitList'][number];
 const unitSize = (unit: DetailUnit) => unit.convertUnit ?? unit.convertQuantity ?? 1;
+const unitWord = (unit: DetailUnit) => normalizeUnitLabel(unit.unit).toLowerCase();
 
 /**
  * What the shopper saves by buying the larger unit instead of the smallest one.
@@ -30,21 +31,21 @@ function bulkSaving(units: DetailUnit[], unit: DetailUnit, quantity: number) {
 
   if (unit.id !== smallest.id) {
     const own = offers.find(({ option }) => option.id === unit.id);
-    return own && { text: `Beli ${quantity} ${normalizeUnitLabel(unit.unit)}, hemat ${rupiah(own.saving * quantity)}` };
+    return own && { text: `Beli ${quantity} ${unitWord(unit)}, hemat ${rupiah(own.saving * quantity)}` };
   }
   const exact = offers.filter(({ size }) => quantity % size === 0)
     .sort((a, b) => b.saving / b.size - a.saving / a.size)[0];
   if (exact) {
     const count = quantity / exact.size;
     return {
-      text: `Ganti ke ${count} ${normalizeUnitLabel(exact.option.unit)}, hemat ${rupiah(exact.saving * count)}`,
+      text: `Ganti ke ${count} ${unitWord(exact.option)}, hemat ${rupiah(exact.saving * count)}`,
       switchTo: exact.option, count,
     };
   }
   const next = offers[0];
   if (!next) return undefined;
   const count = Math.ceil(quantity / next.size);
-  return { text: `Beli ${count * next.size} ${normalizeUnitLabel(smallest.unit)}, hemat ${rupiah(next.saving * count)}` };
+  return { text: `Beli ${count * next.size} ${unitWord(smallest)}, hemat ${rupiah(next.saving * count)}` };
 }
 
 export default function ProductRoute() {
@@ -66,6 +67,7 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
   const groupSlug = detail?.groupSlug ?? '';
   const fetchVariants = useCallback(() => shop.variants(groupSlug), [groupSlug]);
   const variants = useData(fetchVariants, !!groupSlug);
+  const hasFlavours = (variants.data?.length ?? 0) > 1;
   const units = (detail?.unitList ?? [])
     .filter((unit) => unit.id && sellable(unit))
     .sort((a, b) => unitSize(a) - unitSize(b));
@@ -74,7 +76,8 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
   const quantity = purchaseQuantity(qtyText);
   const unitLabel = unit && normalizeUnitLabel(unit.unit);
   const smallest = units[0];
-  const perUnit = (option: DetailUnit) => unitSize(option) / unitSize(smallest!);
+  // Sizes count the base unit. That is the smallest unit on sale, or a single pcs when even that one is a bundle.
+  const baseWord = smallest && (unitSize(smallest) > 1 ? 'pcs' : unitWord(smallest));
   const bulk = unit && bulkSaving(units, unit, quantity);
   const cartCount = tokens ? (cart.data?.itemList ?? []).reduce((sum, item) => sum + item.quantity, 0) : 0;
   const images = (detail?.imageList ?? [])
@@ -122,11 +125,9 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
             style={styles.cartButton} onPress={() => router.navigate('/cart')}
           >
             <Icon name="cart-outline" size={23} />
-            {cartCount > 0 && (
-              <View style={styles.cartBadge} importantForAccessibility="no-hide-descendants">
-                <Text style={styles.cartBadgeText}>{cartCount > 99 ? '99+' : cartCount}</Text>
-              </View>
-            )}
+            <View style={styles.cartBadge} importantForAccessibility="no-hide-descendants">
+              <Text style={styles.cartBadgeText}>{cartCount > 99 ? '99+' : cartCount}</Text>
+            </View>
           </Pressable>
         </View>
       )}
@@ -134,7 +135,7 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
         <View style={styles.footer}>
           <View style={styles.footerContent}>
             <View style={common.between}>
-              <Text style={styles.totalLabel}>Total {quantity} {unitLabel}</Text>
+              <Text style={styles.totalLabel}>Total {quantity} {unitWord(unit)}</Text>
               <Text accessibilityLiveRegion="polite" style={styles.total}>{rupiah(unitPrice(unit) * quantity)}</Text>
             </View>
             <Pressable
@@ -159,7 +160,7 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
             <View style={styles.heading}>
               <Text accessibilityRole="header" style={styles.title}>{detail.name}</Text>
               <Text style={styles.subtitle}>
-                {detail.variantName ? `${detail.variantName} · ` : ''}
+                {detail.variantName ? `${hasFlavours ? 'Rasa ' : ''}${detail.variantName} · ` : ''}
                 {unit && detail.stock !== 0
                   ? <Text style={[styles.subtitle, { color: c.green }]}>Stok tersedia</Text>
                   : <Text style={[styles.subtitle, { color: d.red }]}>Stok habis</Text>}
@@ -168,16 +169,16 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
 
             {variants.error ? (
               <View style={styles.notice}><Notice message={variants.error} retry={variants.reload} /></View>
-            ) : (variants.loading || (variants.data?.length ?? 0) > 1) && (
+            ) : (variants.loading || hasFlavours) && (
               <View style={styles.variants}>
-                <Text accessibilityRole="header" style={[styles.sectionTitle, styles.variantsTitle]}>Pilih varian</Text>
+                <Text accessibilityRole="header" style={[styles.sectionTitle, styles.variantsTitle]}>Pilih rasa</Text>
                 <VariantPicker variants={variants.loading ? undefined : variants.data} currentId={id} unit={unit?.unit} />
               </View>
             )}
 
             <Section title="Beli per">
               {unit ? (
-                <View style={styles.unitGrid}>
+                <View style={styles.unitList} accessibilityRole="radiogroup">
                   {units.map((choice) => {
                     const isSelected = choice.id === unit.id;
                     return (
@@ -186,16 +187,19 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
                         onPress={() => change(choice.id, '1')}
                         style={[styles.unitCard, isSelected && styles.selectedUnit]}
                       >
-                        <Text style={styles.unitName}>{normalizeUnitLabel(choice.unit)}</Text>
-                        <Text style={styles.unitPrice}>{rupiah(unitPrice(choice))}</Text>
-                        {isDiscounted(choice) && <Text style={styles.oldPrice}>{rupiah(choice.sellPrice)}</Text>}
-                        {units.length > 1 && (
-                          <Text style={styles.unitNote}>
-                            {perUnit(choice) > 1
-                              ? `Isi ${perUnit(choice)} ${normalizeUnitLabel(smallest.unit)}`
-                              : 'Satuan eceran'}
-                          </Text>
-                        )}
+                        <View>
+                          <Text style={styles.unitPrice}>{rupiah(unitPrice(choice))}</Text>
+                          {isDiscounted(choice) && <Text style={styles.oldPrice}>{rupiah(choice.sellPrice)}</Text>}
+                        </View>
+                        <View style={styles.unitInfo}>
+                          <Text style={styles.unitName}>{normalizeUnitLabel(choice.unit)}</Text>
+                          {(units.length > 1 || unitSize(choice) > 1) && (
+                            <Text style={styles.unitNote}>
+                              {unitSize(choice) > 1 ? `isi ${unitSize(choice)} ${baseWord}` : 'satuan eceran'}
+                            </Text>
+                          )}
+                        </View>
+                        {isSelected && <View style={styles.check}><Icon name="checkmark-sharp" size={15} color={c.card} /></View>}
                       </Pressable>
                     );
                   })}
@@ -225,7 +229,7 @@ function ProductScreen({ id, preferredUnit }: { id: string; preferredUnit?: stri
 
             <Section title="Keterangan">
               <View>
-                {!!detail.baseWeight && <ProductSpec label="Berat" value={`${detail.baseWeight} gram`} />}
+                {!!detail.baseWeight && <ProductSpec label="Berat" value={`${detail.baseWeight} gram${baseWord === 'pcs' ? ' per pcs' : ''}`} />}
                 {!!detail.brand && <ProductSpec label="Merek" value={detail.brand} />}
                 {!!detail.category && <ProductSpec label="Kategori" value={detail.category} />}
                 {!!detail.description && <Text style={styles.description}>{detail.description}</Text>}
@@ -307,9 +311,11 @@ const styles = StyleSheet.create({
   sectionTitle: { color: c.text, fontFamily: d.display, fontSize: 20, lineHeight: 26 },
   variants: { paddingTop: 20, gap: 6 },
   variantsTitle: { paddingHorizontal: 20 },
-  unitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  unitCard: { flexGrow: 1, flexBasis: '45%', paddingVertical: 11, paddingHorizontal: 13, borderRadius: 14, borderWidth: 2, borderColor: d.line, backgroundColor: c.card },
+  unitList: { gap: 10 },
+  unitCard: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 14, borderRadius: 14, borderWidth: 2, borderColor: d.line, backgroundColor: c.card },
   selectedUnit: { borderColor: c.green, backgroundColor: c.mint },
+  check: { position: 'absolute', right: -6, top: -8, width: 24, height: 24, borderRadius: 12, backgroundColor: c.green, alignItems: 'center', justifyContent: 'center' },
+  unitInfo: { flexShrink: 1, alignItems: 'flex-end' },
   unitName: { textTransform: 'capitalize', color: c.text, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   unitPrice: { color: c.green, fontSize: 21, lineHeight: 28, fontWeight: '800' },
   oldPrice: { color: d.muted, fontSize: 14, lineHeight: 19, fontWeight: '600', textDecorationLine: 'line-through' },

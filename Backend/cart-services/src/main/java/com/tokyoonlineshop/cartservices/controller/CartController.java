@@ -84,9 +84,11 @@ public class CartController {
     public ResponseEntity<BaseResponse> updateQuantityCartDetail(
             @Parameter(description = "Product ID to update quantity for", required = true)
             @PathVariable("productId") UUID productId,
+            @Parameter(description = "Cart item to update. Needed when the cart holds the same product in several units")
+            @RequestParam(value = "cartDetailId", required = false) UUID cartDetailId,
             @Parameter(description = "New quantity value", required = true)
             @RequestBody int quantity) {
-        BaseResponse response = cartService.updateCartQuantity(productId, quantity);
+        BaseResponse response = cartService.updateCartQuantity(productId, cartDetailId, quantity);
         return ResponseEntity.ok(response);
     }
 

@@ -31,6 +31,7 @@ public class CartServiceImp implements CartService {
     private final CartRepository cartRepository;
     private final CartDetailRepository cartDetailRepository;
     private final ProductClient productClient;
+    private final CartPriceService cartPriceService;
 
     @Override
     public BaseResponse addProduct(AddProductRequest request) {
@@ -75,12 +76,13 @@ public class CartServiceImp implements CartService {
 
                 Optional<CartDetail> existCartDetail = cart.getCartDetails().stream()
                         .filter(p -> p.getProductId().equals(request.getProductId()))
-                        .filter(p -> request.getUnit().contains(p.getProductUnitId()))
+                        .filter(p -> p.getProductUnitId().equals(unitRequest.getUnitId()))
                         .findFirst();
 
                 if(existCartDetail.isPresent()){
                     CartDetail exist = existCartDetail.get();
                     exist.setQuantity(request.getQuantity() + exist.getQuantity());
+                    exist.setUnitPrice(unitRequest.getPrice());
                     exist.setSubTotal(exist.getUnitPrice().multiply(BigDecimal.valueOf(exist.getQuantity())));
                     items.add(convertToAddProductResponse(exist,product.getProductName()));
                 }else{
@@ -149,12 +151,9 @@ public class CartServiceImp implements CartService {
                 .filter(p -> p.getProductId() != null)
                 .collect(Collectors.toMap(GetProductClientResponse::getProductId, p -> p));
 
-        Map<UUID, List<UUID>> unitsByProduct = cartList.stream()
-                .filter(item -> item.getProductId() != null)
-                .collect(Collectors.groupingBy(
-                        CartDetail::getProductId,
-                        Collectors.mapping(CartDetail::getProductUnitId, Collectors.toList())
-                ));
+        Map<UUID, GetProductUnitResponse> unitsById = cartPriceService.currentUnits(
+                cartList.stream().filter(item -> productMap.containsKey(item.getProductId())).toList());
+        cartList = cartPriceService.refresh(cart.getId(), cartList, unitsById);
 
         BigDecimal grandTotal = cartList.stream()
                 .map(price -> price.getSubTotal() != null ? price.getSubTotal() : BigDecimal.ZERO)
@@ -167,10 +166,7 @@ public class CartServiceImp implements CartService {
                         log.warn("Product not found for id: {}", item.getProductId());
                         return null;
                     }
-                    List<GetProductUnitResponse> unit = productClient.getUnit(
-                            unitsByProduct.get(item.getProductId()),
-                            item.getProductId()
-                    );
+                    GetProductUnitResponse unit = unitsById.get(item.getProductUnitId());
 
                     return CartListItemResponse.builder()
                             .cartId(cart.getId())
@@ -179,12 +175,10 @@ public class CartServiceImp implements CartService {
                             .productName(product.getProductName())
                             .productUrl(product.getUrl())
                             .price(item.getUnitPrice())
-                            .productUnit(
-                                    unit.stream()
-                                            .filter(u -> u.getUnitId().equals(item.getProductUnitId()))
-                                            .findFirst()
-                                            .map(GetProductUnitResponse::getUnit)
-                                            .orElse(null))
+                            .originalPrice(unit != null ? unit.getOriginalPrice() : null)
+                            .isFlashSale(unit != null && Boolean.TRUE.equals(unit.getIsFlashSale()))
+                            .flashSaleEndDate(unit != null ? unit.getFlashSaleEndDate() : null)
+                            .productUnit(unit != null ? unit.getUnit() : null)
                             .quantity(item.getQuantity())
                             .subTotal(item.getSubTotal())
                             .build();
@@ -206,7 +200,7 @@ public class CartServiceImp implements CartService {
     }
 
     @Override
-    public BaseResponse updateCartQuantity(UUID productId, int quantity ) {
+    public BaseResponse updateCartQuantity(UUID productId, UUID cartDetailId, int quantity) {
         if(quantity < 0){
             throw new BadRequestException("value cannot be less than 0");
         }
@@ -215,11 +209,13 @@ public class CartServiceImp implements CartService {
         Cart cart = cartRepository.findByUserId(UUID.fromString(userId)).orElseThrow(() -> new NotFoundException("No cart found"));
         Optional<CartDetail> existItems =  cart.getCartDetails().stream()
                 .filter(c -> c.getProductId().equals(productId))
+                .filter(c -> cartDetailId == null || c.getId().equals(cartDetailId))
                 .findFirst();
 
         if(existItems.isPresent()){
             CartDetail updateItem = existItems.get();
             updateItem.setQuantity(quantity);
+            updateItem.setSubTotal(updateItem.getUnitPrice().multiply(BigDecimal.valueOf(quantity)));
             cartDetailRepository.save(updateItem);
         }
 

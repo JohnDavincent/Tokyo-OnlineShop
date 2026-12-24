@@ -577,8 +577,7 @@ public class ProductServiceImp implements ProductService {
         Map<UUID, ProductUnit> unitHashMap = productUnitRepository.findByProduct_Id(productId).stream()
                 .collect(Collectors.toMap(ProductUnit::getId, Function.identity()));
 
-        LocalDateTime now = LocalDateTime.now();
-        List<ProductFlashSale> flashSales = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now(ProductFlashSale.STORE_ZONE);
         List<FlashSaleResponse.UnitResponse> units = new ArrayList<>();
         boolean anyActive = false;
 
@@ -594,7 +593,10 @@ public class ProductServiceImp implements ProductService {
                         .formatted(unit.getUnit()));
             }
 
-            if (productFlashSaleRepository.existsByProductUnit_Id(unit.getId())) {
+            // The table holds one row per unit, so a finished sale's row is reused for the next one.
+            ProductFlashSale flashSaleProduct = productFlashSaleRepository.findByProductUnit_Id(unit.getId())
+                    .orElseGet(ProductFlashSale::new);
+            if (flashSaleProduct.getId() != null && !isOver(flashSaleProduct, now)) {
                 throw new ConflictException("Unit %s already has a flash sale".formatted(unit.getUnit()));
             }
 
@@ -606,21 +608,26 @@ public class ProductServiceImp implements ProductService {
                         .formatted(unit.getUnit()));
             }
 
+            if (!item.getFlashSaleEndDate().isAfter(now)) {
+                throw new BadRequestException("End date must be in the future for unit %s"
+                        .formatted(unit.getUnit()));
+            }
+
             FlashSaleStatus status = startTime.isAfter(now)
                     ? FlashSaleStatus.SCHEDULED
                     : FlashSaleStatus.ACTIVE;
             anyActive |= status == FlashSaleStatus.ACTIVE;
 
-            ProductFlashSale flashSaleProduct = ProductFlashSale.builder()
-                    .productUnit(unit)
-                    .flashSalePrice(item.getFlashSalePrice())
-                    .startFlashSaleDate(startTime)
-                    .EndFlashSaleDate(item.getFlashSaleEndDate())
-                    .status(status)
-                    .build();
+            flashSaleProduct.setProductUnit(unit);
+            flashSaleProduct.setFlashSalePrice(item.getFlashSalePrice());
+            flashSaleProduct.setStartFlashSaleDate(startTime);
+            flashSaleProduct.setEndFlashSaleDate(item.getFlashSaleEndDate());
+            flashSaleProduct.setStatus(status);
+            flashSaleProduct = productFlashSaleRepository.save(flashSaleProduct);
 
-            flashSales.add(flashSaleProduct);
             units.add(FlashSaleResponse.UnitResponse.builder()
+                    .flashSaleId(flashSaleProduct.getId())
+                    .unitId(unit.getId())
                     .unit(unit.getUnit())
                     .flashSaleStart(startTime)
                     .flashSaleUntil(item.getFlashSaleEndDate())
@@ -630,8 +637,6 @@ public class ProductServiceImp implements ProductService {
                     .build());
         }
 
-        productFlashSaleRepository.saveAll(flashSales);
-
         FlashSaleResponse response = FlashSaleResponse.builder()
                 .productName(product.getName())
                 .isFlashSale(anyActive)
@@ -639,18 +644,78 @@ public class ProductServiceImp implements ProductService {
                 .build();
 
         return BaseResponse.builder()
-                .message("Flash sale successfully created for %d unit(s)".formatted(flashSales.size()))
+                .message("Flash sale successfully created for %d unit(s)".formatted(units.size()))
                 .code(HttpStatus.CREATED)
                 .status(HttpStatus.CREATED.value())
                 .data(response)
                 .build();
     }
 
-    //@Override
-//    public BaseResponse flashSaleList(FlashSaleListRequest request) {
-//        Sort sort = Sort.by(Sort.Direction.fromString(request.getSort()),request.getSortBy());
-//
-//    }
+    @Transactional
+    @Override
+    public BaseResponse getRunningFlashSales() {
+        LocalDateTime now = LocalDateTime.now(ProductFlashSale.STORE_ZONE);
+        List<ProductOnFlashSaleResponse> data = productFlashSaleRepository
+                .findRunning(List.of(FlashSaleStatus.ACTIVE, FlashSaleStatus.SCHEDULED), now).stream()
+                .map(this::mapToFlashSaleCard)
+                .toList();
+
+        return BaseResponse.builder()
+                .message("Flash sale products retrieved successfully")
+                .code(HttpStatus.OK)
+                .status(HttpStatus.OK.value())
+                .data(data)
+                .build();
+    }
+
+    @Transactional
+    @Override
+    public BaseResponse endFlashSale(UUID flashSaleId) {
+        ProductFlashSale flashSale = productFlashSaleRepository.findById(flashSaleId)
+                .orElseThrow(() -> new NotFoundException("Flash sale %s not found".formatted(flashSaleId)));
+        LocalDateTime now = LocalDateTime.now(ProductFlashSale.STORE_ZONE);
+        if (isOver(flashSale, now)) {
+            throw new ConflictException("Flash sale has already ended");
+        }
+
+        // A sale that never started is cancelled; a running one is ended.
+        flashSale.setStatus(flashSale.getStartFlashSaleDate().isAfter(now)
+                ? FlashSaleStatus.CANCELLED
+                : FlashSaleStatus.ENDED);
+        productFlashSaleRepository.save(flashSale);
+
+        return BaseResponse.builder()
+                .message("Flash sale ended successfully")
+                .code(HttpStatus.OK)
+                .status(HttpStatus.OK.value())
+                .data(Map.of("flashSaleId", flashSaleId, "status", flashSale.getStatus()))
+                .build();
+    }
+
+    private static boolean isOver(ProductFlashSale flashSale, LocalDateTime now) {
+        return flashSale.getStatus() == FlashSaleStatus.ENDED
+                || flashSale.getStatus() == FlashSaleStatus.CANCELLED
+                || !flashSale.getEndFlashSaleDate().isAfter(now);
+    }
+
+    private ProductOnFlashSaleResponse mapToFlashSaleCard(ProductFlashSale flashSale) {
+        ProductUnit unit = flashSale.getProductUnit();
+        Product product = unit.getProduct();
+        return ProductOnFlashSaleResponse.builder()
+                .flashSaleId(flashSale.getId())
+                .productId(product.getId())
+                .productName(product.getName())
+                .imageUrl(product.getProductImageList().isEmpty() ? "" : product.getProductImageList().getFirst().getUrl())
+                .stock(product.getStock())
+                .unitId(unit.getId())
+                .unit(unit.getUnit())
+                .convertQuantity(unit.getConvertQuantity())
+                .originalPrice(unit.getUnitSellPrice())
+                .flashSalePrice(flashSale.getFlashSalePrice())
+                .startDate(flashSale.getStartFlashSaleDate().atZone(ProductFlashSale.STORE_ZONE).toOffsetDateTime())
+                .endDate(flashSale.getEndFlashSaleDate().atZone(ProductFlashSale.STORE_ZONE).toOffsetDateTime())
+                .build();
+    }
 
     private ProductCard mapToProductCard(Product product) {
         String imageUrl = product.getProductImageList().isEmpty() ? "" : product.getProductImageList().getFirst().getUrl();

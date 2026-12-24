@@ -278,8 +278,8 @@ export const shop = {
   cart: () => request<Cart>(cartUrl + '/list', {}, true),
   add: (productId: string, unitId: string, quantity: number) =>
     request(cartUrl, post({ productId, unit: [unitId], quantity }), true),
-  update: (productId: string, quantity: number) =>
-    request(cartUrl + '/' + encode(productId) + '/quantity/', { method: 'PATCH', body: JSON.stringify(quantity) }, true),
+  update: (productId: string, cartDetailId: string, quantity: number) =>
+    request(cartUrl + '/' + encode(productId) + '/quantity/?cartDetailId=' + encode(cartDetailId), { method: 'PATCH', body: JSON.stringify(quantity) }, true),
   remove: (cartDetailId: string) =>
     request(cartUrl + '/' + encode(cartDetailId), { method: 'DELETE' }, true),
   deliveries: () => request<Delivery[]>(orderUrl + '/delivery-methods', {}, true),

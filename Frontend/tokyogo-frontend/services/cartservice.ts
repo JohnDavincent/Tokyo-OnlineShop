@@ -77,8 +77,8 @@ export async function addToCart(payload: AddCartItemRequest): Promise<AddCartRes
     return response.json();
 }
 
-export async function updateCartItem(productId: string, quantity: number): Promise<MutationResponse> {
-    const response = await authFetch(`${CART_API_BASE_URL}/tokyo/gropup/cart/${productId}/quantity/`, {
+export async function updateCartItem(productId: string, cartDetailId: string, quantity: number): Promise<MutationResponse> {
+    const response = await authFetch(`${CART_API_BASE_URL}/tokyo/gropup/cart/${productId}/quantity/?cartDetailId=${encodeURIComponent(cartDetailId)}`, {
         method: "PATCH",
         body: JSON.stringify(quantity),
     });

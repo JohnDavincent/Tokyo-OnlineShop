@@ -141,6 +141,7 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 | `AdminController` | `PUT` | `/tokyo/gropup/ad-min/product/{id}` | Path: `id` | Multipart: `metadata` (`CreateProductRequest`), `images` | `BaseResponse<CreateProductResponse>` | `ROLE_ADMIN` |
 | `AdminController` | `POST` | `/tokyo/gropup/ad-min/product/{id}/mark-new` | Path: `id` | — | `BaseResponse<Map>` | `ROLE_ADMIN` |
 | `AdminController` | `POST` | `/tokyo/gropup/ad-min/flash-sale/{product_id}` | Path: `product_id` | `FlashSaleRequest { requests }` | `201 BaseResponse<FlashSaleResponse>` | `ROLE_ADMIN` |
+| `AdminController` | `POST` | `/tokyo/gropup/ad-min/flash-sale/{flash_sale_id}/end` | Path: `flash_sale_id` | — | `200 BaseResponse<{ flashSaleId, status }>` (`ENDED`, or `CANCELLED` if not started) | `ROLE_ADMIN` |
 | `BrandController` | `GET` | `/tokyo/gropup/brand/list-brand` | — | — | `BaseResponse<List<CreateBrandResponse>>` | Public |
 | `CategoryController` | `GET` | `/tokyo/gropup/category/list-category` | — | — | `BaseResponse<List<CategoryListResponse>>` | Public |
 | `CategoryController` | `GET` | `/tokyo/gropup/category/list-subcategory/{parentId}` | Path: `parentId` | — | `BaseResponse<List<GetSubCategoryListResponse>>` | Public |
@@ -148,6 +149,7 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 | `ProductController` | `GET` | `/tokyo/gropup/product/arrival` | — | — | `BaseResponse<List<ProductCard>>` | Public |
 | `ProductController` | `GET` | `/tokyo/gropup/product/hot` | — | — | `BaseResponse<List<ProductCard>>` | Public |
 | `ProductController` | `GET` | `/tokyo/gropup/product/new` | — | — | `BaseResponse<List<ProductCard>>` | Public |
+| `ProductController` | `GET` | `/tokyo/gropup/product/flash-sale` | — | — | `BaseResponse<List<ProductOnFlashSaleResponse>>` (running now, one entry per unit) | Public |
 | `ProductController` | `GET` | `/tokyo/gropup/product/detail/{id}` | Path: `id` | — | `BaseResponse<GetProductDetailResponse>` | Public |
 | `ProductController` | `GET` | `/tokyo/gropup/product/{slug}/variants` | Path: `slug` (group slug, `groupSlug` in detail) | — | `BaseResponse<List<ProductVariantCard>>` | Public |
 | `ProductController` | `GET` | `/tokyo/gropup/product/category-list/{categoryId}` | Path: `categoryId`; Query: `current-pages` (`0`), `size` (`10`) | — | `BaseResponse<PagingResponse<ProductCard>>` | Public |
@@ -162,7 +164,7 @@ All endpoints return `BaseResponse { status, code, message, data }` unless noted
 |---|---|---|---|---|---|
 | `POST` | `/tokyo/gropup/cart` | — | `AddProductRequest { productId, quantity, unit: List<UUID> }` | `201 BaseResponse<List<AddProductResponse>>` | Authenticated |
 | `GET` | `/tokyo/gropup/cart/list` | — | — | `BaseResponse<CartListResponse { itemList, grandTotal }>` | Public / Optional Auth |
-| `PATCH` | `/tokyo/gropup/cart/{productId}/quantity/` *(trailing `/`)* | Path: `productId` | Raw `int` quantity | `BaseResponse<null>` | Authenticated |
+| `PATCH` | `/tokyo/gropup/cart/{productId}/quantity/` *(trailing `/`)* | Path: `productId`; optional query `cartDetailId` (needed when one product is in the cart in several units) | Raw `int` quantity | `BaseResponse<null>` | Authenticated |
 | `DELETE` | `/tokyo/gropup/cart/{cartDetailId}` | Path: `cartDetailId` | — | `204 BaseResponse<null>` | Authenticated |
 | `GET` | `/tokyo/gropup/cart/cartDetail` *(internal)* | — | — | `List<CartDetailDto>` (raw) | Authenticated |
 | `DELETE` | `/tokyo/gropup/cart` *(internal)* | — | — | `BaseResponse<null>` | Authenticated |
@@ -382,7 +384,8 @@ flowchart LR
   - `product-services` leaves internal endpoints (`POST /tokyo/gropup/product/increment-sold`, etc.) **completely public** (`anyRequest().permitAll()`).
   - `UserController.createAddress` omits `@Valid`.
 - **FE/BE Contract Mismatches & Bugs:**
-  - **Flash Sale URL Mismatch:** FE `adminProductService.ts` calls `POST /ad-min/product/{id}/flash-sale` and `POST /ad-min/product/{id}/end-flash-sale`, while BE `product-services` `AdminController` exposes `POST /ad-min/flash-sale/{product_id}` and has **no** `end-flash-sale` endpoint.
+  - **Flash Sale URL Mismatch:** FE `adminProductService.ts` calls `POST /ad-min/product/{id}/flash-sale` and `POST /ad-min/product/{id}/end-flash-sale`, while BE `product-services` `AdminController` exposes `POST /ad-min/flash-sale/{product_id}` and `POST /ad-min/flash-sale/{flash_sale_id}/end`. The request fields differ too.
+  - **Flash Sale Pricing:** `product-services` `POST /product/unit/{productId}` returns the price to pay now plus `isFlashSale`, `originalPrice`, `flashSaleEndDate`. `CartPriceService` refreshes saved cart prices when the cart is listed or checked out. Product list/detail still return only the normal price. Flash sale dates are stored as WIB. `product_flash_sale` holds one row per unit, reused after the sale is over.
   - **Product Update Destroys Unit UUIDs:** `PUT /ad-min/product/{id}` deletes and recreates `ProductUnit` rows with new UUIDs, breaking existing cart items and flash sales.
   - **Date Filter NPE:** `TransactionServiceImp.getTransactionList` throws NPE if only one of `startDate` or `endDate` is supplied.
   - **No Outbox Pattern:** If Kafka is unavailable after DB commit, `TransactionCreatedEvent` / `PaymentCompletedEvent` is only logged and lost.

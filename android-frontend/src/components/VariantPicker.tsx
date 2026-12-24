@@ -26,7 +26,7 @@ export function VariantPicker({ variants, currentId, unit }: {
 
   if (!variants) {
     return (
-      <View style={[styles.row, styles.placeholder]} accessibilityLabel="Memuat varian">
+      <View style={[styles.row, styles.placeholder]} accessibilityLabel="Memuat rasa">
         {[0, 1, 2].map((index) => (
           <View key={index} style={[styles.tile, { width: tileWidth }]}>
             <View style={styles.photo} />
@@ -53,7 +53,7 @@ export function VariantPicker({ variants, currentId, unit }: {
           <Pressable
             key={variant.productId}
             accessibilityRole="button"
-            accessibilityLabel={`${current ? 'Varian' : 'Lihat varian'} ${name}${soldOut ? ', stok habis' : ''}`}
+            accessibilityLabel={`${current ? 'Rasa' : 'Lihat rasa'} ${name}${soldOut ? ', stok habis' : ''}`}
             accessibilityState={{ selected: current }}
             disabled={current}
             // Replace, so "Kembali" leaves the product instead of stepping back through each variant.
@@ -83,5 +83,5 @@ const styles = StyleSheet.create({
   photo: { height: 88, borderRadius: 9, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: '#E9EEEA' },
   name: { color: c.text, fontSize: 15, lineHeight: 20, fontWeight: '700', textAlign: 'center' },
   soldOut: { color: d.red, fontSize: 13, lineHeight: 17, fontWeight: '700', textAlign: 'center' },
-  check: { position: 'absolute', right: -8, top: -8, width: 24, height: 24, borderRadius: 12, backgroundColor: c.green, alignItems: 'center', justifyContent: 'center' },
+  check: { position: 'absolute', right: -6, top: -6, width: 24, height: 24, borderRadius: 12, backgroundColor: c.green, alignItems: 'center', justifyContent: 'center' },
 });

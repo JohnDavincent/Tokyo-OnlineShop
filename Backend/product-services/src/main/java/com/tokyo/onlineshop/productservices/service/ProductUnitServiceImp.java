@@ -9,7 +9,10 @@ import com.tokyo.onlineshop.productservices.dto.request.CreateUnitRequest;
 import com.tokyo.onlineshop.productservices.dto.response.CreateUnitResponse;
 import com.tokyo.onlineshop.productservices.dto.response.GetProductUnitResponse;
 import com.tokyo.onlineshop.productservices.entity.Product;
+import com.tokyo.onlineshop.productservices.entity.ProductFlashSale;
 import com.tokyo.onlineshop.productservices.entity.ProductUnit;
+import com.tokyo.onlineshop.productservices.enums.FlashSaleStatus;
+import com.tokyo.onlineshop.productservices.repository.ProductFlashSaleRepository;
 import com.tokyo.onlineshop.productservices.repository.ProductRepository;
 import com.tokyo.onlineshop.productservices.repository.ProductUnitRepository;
 import lombok.RequiredArgsConstructor;
@@ -17,8 +20,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -29,6 +34,7 @@ public class ProductUnitServiceImp implements ProductUnitService{
 
     private final ProductUnitRepository productUnitRepository;
     private final ProductRepository productRepository;
+    private final ProductFlashSaleRepository flashSaleRepository;
 
     @Override
     public BaseResponse createUnit(UUID productId, List<CreateUnitRequest> request) {
@@ -85,13 +91,23 @@ public class ProductUnitServiceImp implements ProductUnitService{
     @Override
     public List<GetProductUnitResponse> getUnit(List<UUID> id, UUID productId) {
         List<GetProductUnitResponse> unitListResponse = new ArrayList<>();
+        Map<UUID, ProductFlashSale> salesByUnit = flashSaleRepository.findRunningForUnits(id,
+                        List.of(FlashSaleStatus.ACTIVE, FlashSaleStatus.SCHEDULED),
+                        LocalDateTime.now(ProductFlashSale.STORE_ZONE)).stream()
+                .collect(Collectors.toMap(sale -> sale.getProductUnit().getId(), sale -> sale));
         for(UUID unitId : id){
             ProductUnit unit  = productUnitRepository.findByIdAndProduct_Id(unitId,productId).orElseThrow(() -> new NotFoundException("Product unit not found"));
+            ProductFlashSale sale = salesByUnit.get(unitId);
             GetProductUnitResponse dto = GetProductUnitResponse.builder()
                     .unitId(unit.getId())
                     .unit(unit.getUnit())
                     .status(unit.getStatus())
-                    .price(unit.getUnitSellPrice())
+                    .price(sale != null ? sale.getFlashSalePrice() : unit.getUnitSellPrice())
+                    .originalPrice(unit.getUnitSellPrice())
+                    .isFlashSale(sale != null)
+                    .flashSaleEndDate(sale != null
+                            ? sale.getEndFlashSaleDate().atZone(ProductFlashSale.STORE_ZONE).toOffsetDateTime()
+                            : null)
                     .build();
 
             unitListResponse.add(dto);

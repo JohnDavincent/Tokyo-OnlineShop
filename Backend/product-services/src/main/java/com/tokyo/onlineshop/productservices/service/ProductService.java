@@ -26,13 +26,13 @@ public interface ProductService {
     BaseResponse getNewProducts();
     BaseResponse markProductAsNew(UUID id);
    // BaseResponse markProductAsFlashSale(UUID id, ListFlashSaleRequest request);
-    //BaseResponse endFlashSale(UUID id);
     GetProductClientResponse getProduct(UUID id);
     List<GetProductClientResponse> getProductListByIds(List<UUID> ids);
 
     //flash sale
     BaseResponse addFlashSaleProduct(UUID productId, FlashSaleRequest request);
-    //BaseResponse flashSaleList(FlashSaleListRequest request);
+    BaseResponse getRunningFlashSales();
+    BaseResponse endFlashSale(UUID flashSaleId);
 
 
 

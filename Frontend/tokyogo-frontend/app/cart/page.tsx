@@ -194,7 +194,7 @@ export default function CartPage() {
 
     setUpdating((prev) => ({ ...prev, [key]: true }));
     try {
-      await updateCartItem(item.productId, newQty);
+      await updateCartItem(item.productId, item.cartDetailId, newQty);
       await loadCart(false);
     } catch (e) {
       if (e instanceof AuthRequiredError) {

@@ -28,6 +28,7 @@ public class CartDetailServiceImp implements CartDetailService{
     private final CartDetailRepository cartDetailRepository;
     private final CartRepository cartRepository;
     private final ProductClient productClient;
+    private final CartPriceService cartPriceService;
 
     @Override
     public List<CartDetailDto> getCartDetail() {
@@ -50,23 +51,8 @@ public class CartDetailServiceImp implements CartDetailService{
                 .filter(product -> product.getProductId() != null)
                 .collect(Collectors.toMap(GetProductClientResponse::getProductId, product -> product));
 
-        Map<UUID, List<UUID>> unitIdsByProductId = cartDetailList.stream()
-                .filter(cartDetail -> cartDetail.getProductId() != null)
-                .filter(cartDetail -> cartDetail.getProductUnitId() != null)
-                .collect(Collectors.groupingBy(
-                        CartDetail::getProductId,
-                        Collectors.mapping(CartDetail::getProductUnitId, Collectors.toList())
-                ));
-
-        Map<UUID, GetProductUnitResponse> unitsById = unitIdsByProductId.entrySet().stream()
-                .flatMap(entry -> productClient.getUnit(entry.getValue(), entry.getKey()).stream())
-                .filter(Objects::nonNull)
-                .filter(unit -> unit.getUnitId() != null)
-                .collect(Collectors.toMap(
-                        GetProductUnitResponse::getUnitId,
-                        unit -> unit,
-                        (existing, replacement) -> existing
-                ));
+        Map<UUID, GetProductUnitResponse> unitsById = cartPriceService.currentUnits(cartDetailList);
+        cartDetailList = cartPriceService.refresh(cart.getId(), cartDetailList, unitsById);
 
         List<CartDetailDto> cartDetailDto = cartDetailList.stream()
                 .map(cartDetail -> CartDetailDto.builder()

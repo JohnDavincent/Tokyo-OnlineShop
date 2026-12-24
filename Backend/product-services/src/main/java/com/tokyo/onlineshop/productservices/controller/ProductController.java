@@ -98,6 +98,17 @@ public class ProductController {
     }
 
     @Operation(
+            summary = "Get running flash sales",
+            description = "### Section: Product\n" +
+                    "**Request:** Retrieve the flash sales running right now.\n" +
+                    "**Response:** Returns one entry per product unit, soonest to end first."
+    )
+    @GetMapping("/flash-sale")
+    public ResponseEntity<BaseResponse> getRunningFlashSales() {
+        return ResponseEntity.ok(productService.getRunningFlashSales());
+    }
+
+    @Operation(
             summary = "Get product detail",
             description = "### Section: Product\n" +
                     "**Request:** Retrieve detailed information for a specific product by its ID.\n" +

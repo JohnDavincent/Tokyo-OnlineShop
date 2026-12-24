@@ -66,7 +66,7 @@ function Cart({ initialDelivery }: { initialDelivery?: string }) {
     setError('');
     try {
       if (quantity > 0) {
-        await shop.update(item.productId, quantity);
+        await shop.update(item.productId, item.cartDetailId, quantity);
       } else {
         await shop.remove(item.cartDetailId);
         setSelection((current) => current.filter((id) => id !== item.cartDetailId));

@@ -181,6 +181,17 @@ public class AdminController {
     }
 
     @Operation(
+            summary = "End a flash sale",
+            description = "### Section: Admin - Product Management\n" +
+                    "**Request:** End one flash sale entry (one product unit) by its flash sale ID.\n" +
+                    "**Response:** Returns the new status: ENDED if it was running, CANCELLED if it had not started."
+    )
+    @PostMapping("/flash-sale/{flash_sale_id}/end")
+    ResponseEntity<BaseResponse> endFlashSale(@PathVariable("flash_sale_id") UUID flashSaleId) {
+        return ResponseEntity.ok(productService.endFlashSale(flashSaleId));
+    }
+
+    @Operation(
             summary = "Upload category image",
             description = "### Section: Admin - Product Management\n" +
                     "**Request:** Upload an image for a specific category by category ID.\n" +

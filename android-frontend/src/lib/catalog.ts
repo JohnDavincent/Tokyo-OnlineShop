@@ -1,6 +1,6 @@
 import type { Product, Unit } from './api';
 
-export const rupiah = (value: number) => 'Rp ' + Math.round(value).toLocaleString('id-ID');
+export const rupiah = (value: number) => 'Rp' + Math.round(value).toLocaleString('id-ID');
 export const unitPrice = (unit: Unit) => (isDiscounted(unit) ? unit.discountPrice! : unit.sellPrice);
 export const isDiscounted = (unit: Unit) =>
   unit.discountPrice != null && unit.discountPrice > 0 && unit.discountPrice < unit.sellPrice;

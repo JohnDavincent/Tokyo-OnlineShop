@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.UUID;
 
 @Builder
 @Getter
@@ -26,6 +27,8 @@ public class FlashSaleResponse {
     @AllArgsConstructor
     @NoArgsConstructor
     public static class UnitResponse{
+        private UUID flashSaleId;
+        private UUID unitId;
         private String unit;
         private LocalDateTime flashSaleUntil;
         private FlashSaleStatus status;

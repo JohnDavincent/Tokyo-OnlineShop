@@ -43,7 +43,7 @@ public class ProductStatusScheduler {
     @Scheduled(cron = "0 0 * * * ?") // hourly
     @Transactional
    public void startFlashSale() {
-       LocalDateTime time = LocalDateTime.now();
+       LocalDateTime time = LocalDateTime.now(ProductFlashSale.STORE_ZONE);
        List<ProductFlashSale> listProductFlashSale = flashSaleRepository.findAllByStatusAndStartFlashSaleDateLessThanEqual(FlashSaleStatus.SCHEDULED,time);
 
        if(listProductFlashSale.isEmpty()) return;
@@ -57,7 +57,7 @@ public class ProductStatusScheduler {
     @Scheduled(cron = "0 0 * * * ?") // hourly
     @Transactional
     public void endFlashSale(){
-        LocalDateTime time = LocalDateTime.now();
+        LocalDateTime time = LocalDateTime.now(ProductFlashSale.STORE_ZONE);
         List<ProductFlashSale> listProductFlashSale = flashSaleRepository.findAllByStatusAndEndFlashSaleDateLessThanEqual(FlashSaleStatus.ACTIVE,time);
 
         if(listProductFlashSale.isEmpty()) return;

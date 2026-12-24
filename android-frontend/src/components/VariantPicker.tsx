@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, type ScrollViewInstance, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { ProductVariant } from '../lib/api';
 import { Text } from './home-text';
 import { d } from './merchandising';
@@ -17,7 +17,7 @@ const PAGE_WIDTH = 780;
 export function VariantPicker({ variants, currentId, unit }: {
   variants?: ProductVariant[]; currentId: string; unit?: string;
 }) {
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const { width } = useWindowDimensions();
   // Three tiles fill the row. With more, the next tile peeks in to show that the row scrolls.
   const columns = variants && variants.length > 3 ? 3.3 : 3;
